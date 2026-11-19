@@ -1,0 +1,117 @@
+{
+  "version": "1.0.0",
+  "chassis": {
+    "bgPrimary": "#0B0C0E",
+    "bgPanel": "#13151A",
+    "bgElevated": "#1B1E25",
+    "borderHairline": "#272B35",
+    "textPrimary": "#F2F0EB",
+    "textMuted": "#9095A0",
+    "focusRing": "#F59E0B",
+    "transitionMs": 220
+  },
+  "faces": {
+    "piano": {
+      "label": "Grand Piano",
+      "subtitle": "Open-Lid Concert Grand",
+      "accent": "#C8A253",
+      "accentSecondary": "#E8DCC4",
+      "surface": "#0E0F13",
+      "panel": "#16171C",
+      "fontClass": "font-serif-engraved"
+    },
+    "rhodes": {
+      "label": "Rhodes",
+      "subtitle": "The Tine Lab",
+      "accent": "#60A5FA",
+      "accentSecondary": "#D4D8DF",
+      "surface": "#111318",
+      "panel": "#191C23",
+      "fontClass": "font-retro-round"
+    },
+    "wurlitzer": {
+      "label": "Wurlitzer",
+      "subtitle": "The Reed Comb",
+      "accent": "#D95D39",
+      "accentSecondary": "#EFE6D5",
+      "surface": "#161719",
+      "panel": "#1F2024",
+      "fontClass": "font-sans-tech"
+    },
+    "clavinet": {
+      "label": "Clavinet",
+      "subtitle": "The Funk Machine",
+      "accent": "#EA580C",
+      "accentSecondary": "#C48B5A",
+      "surface": "#101113",
+      "panel": "#18191D",
+      "fontClass": "font-sans-tech"
+    },
+    "bells": {
+      "label": "Bells",
+      "subtitle": "The Belfry",
+      "accent": "#4B9F8D",
+      "accentSecondary": "#C79B52",
+      "surface": "#0F1211",
+      "panel": "#171C1A",
+      "fontClass": "font-serif-engraved"
+    }
+  },
+  "parameters": {
+    "global": [
+      { "id": "global.tune_cents", "label": "Tune", "unit": "ct", "min": -50, "max": 50, "default": 0, "step": 1, "depth": "voice", "group": "Master" },
+      { "id": "global.transpose_st", "label": "Transpose", "unit": "st", "min": -24, "max": 24, "default": 0, "step": 1, "depth": "voice", "group": "Master" }
+    ],
+    "piano": [
+      { "id": "piano.hammer_hardness", "label": "Hammer Felt", "unit": "Shore", "min": 20, "max": 95, "default": 58, "step": 1, "depth": "voice", "group": "Excitation" },
+      { "id": "piano.lid_angle", "label": "Lid Position", "unit": "°", "min": 0, "max": 60, "default": 48, "step": 1, "depth": "voice", "group": "Acoustics" },
+      { "id": "piano.unison_detune", "label": "Unison Spread", "unit": "ct", "min": 0, "max": 12, "default": 2.4, "step": 0.1, "depth": "voice", "group": "Strings" },
+      { "id": "piano.sympathetic_res", "label": "Sympathetic", "unit": "%", "min": 0, "max": 100, "default": 64, "step": 1, "depth": "voice", "group": "Acoustics" },
+      { "id": "piano.inharmonicity", "label": "Stretch Curve", "unit": "B×10⁴", "min": 0.5, "max": 8.0, "default": 3.2, "step": 0.1, "depth": "voice", "group": "Strings" },
+      { "id": "piano.soundboard_warmth", "label": "Bridge Force", "unit": "%", "min": 0, "max": 100, "default": 72, "step": 1, "depth": "voice", "group": "Acoustics" },
+      { "id": "piano.pedal_damper", "label": "Damper Pedal", "unit": "", "min": 0, "max": 1, "default": 0, "step": 0.01, "depth": "mechanics", "group": "Pedals" },
+      { "id": "piano.pedal_sostenuto", "label": "Sostenuto", "unit": "", "min": 0, "max": 1, "default": 0, "step": 0.01, "depth": "mechanics", "group": "Pedals" },
+      { "id": "piano.pedal_una_corda", "label": "Una Corda", "unit": "", "min": 0, "max": 1, "default": 0, "step": 0.01, "depth": "mechanics", "group": "Pedals" },
+      { "id": "piano.mic_close_x", "label": "Close Mic X", "unit": "m", "min": -1.5, "max": 1.5, "default": -0.35, "step": 0.01, "depth": "mechanics", "group": "Microphones" },
+      { "id": "piano.mic_close_y", "label": "Close Mic Y", "unit": "m", "min": 0.2, "max": 2.5, "default": 0.85, "step": 0.01, "depth": "mechanics", "group": "Microphones" },
+      { "id": "piano.mic_room_x", "label": "Room Mic X", "unit": "m", "min": -2.0, "max": 2.0, "default": 0.65, "step": 0.01, "depth": "mechanics", "group": "Microphones" },
+      { "id": "piano.mic_room_y", "label": "Room Mic Y", "unit": "m", "min": 1.0, "max": 4.5, "default": 2.4, "step": 0.01, "depth": "mechanics", "group": "Microphones" }
+    ],
+    "rhodes": [
+      { "id": "rhodes.pickup_gap", "label": "Pickup Gap", "unit": "mm", "min": 0.4, "max": 4.5, "default": 1.35, "step": 0.05, "depth": "voice", "group": "Pickup" },
+      { "id": "rhodes.pickup_symmetry", "label": "Symmetry", "unit": "mm", "min": -2.0, "max": 2.0, "default": 0.35, "step": 0.05, "depth": "voice", "group": "Pickup" },
+      { "id": "rhodes.spring_pos", "label": "Spring Collar", "unit": "%", "min": 15, "max": 85, "default": 52, "step": 1, "depth": "voice", "group": "Tine" },
+      { "id": "rhodes.tremolo_rate", "label": "Vibrato Rate", "unit": "Hz", "min": 0.5, "max": 12.0, "default": 4.2, "step": 0.1, "depth": "voice", "group": "Electronics" },
+      { "id": "rhodes.tremolo_depth", "label": "Vibrato Depth", "unit": "%", "min": 0, "max": 100, "default": 48, "step": 1, "depth": "voice", "group": "Electronics" },
+      { "id": "rhodes.preamp_drive", "label": "Preamp Drive", "unit": "dB", "min": 0, "max": 24, "default": 6.5, "step": 0.5, "depth": "voice", "group": "Electronics" },
+      { "id": "rhodes.amp_blend", "label": "Cab / Direct", "unit": "%", "min": 0, "max": 100, "default": 68, "step": 1, "depth": "mechanics", "group": "Electronics" },
+      { "id": "rhodes.hammer_durometer", "label": "Neoprene Tip", "unit": "Shore", "min": 35, "max": 85, "default": 62, "step": 1, "depth": "mechanics", "group": "Excitation" }
+    ],
+    "wurlitzer": [
+      { "id": "wurli.pickup_distance", "label": "Comb Gap", "unit": "mm", "min": 0.3, "max": 2.8, "default": 0.95, "step": 0.02, "depth": "voice", "group": "Capacitor" },
+      { "id": "wurli.comb_alignment", "label": "Comb Overlap", "unit": "%", "min": 25, "max": 100, "default": 78, "step": 1, "depth": "voice", "group": "Capacitor" },
+      { "id": "wurli.solder_weight", "label": "Solder Weight", "unit": "ct", "min": -25, "max": 25, "default": 0, "step": 0.5, "depth": "voice", "group": "Reed" },
+      { "id": "wurli.hammer_felt", "label": "Hammer Felt", "unit": "Shore", "min": 30, "max": 90, "default": 66, "step": 1, "depth": "voice", "group": "Excitation" },
+      { "id": "wurli.tremolo_rate", "label": "Tremolo Rate", "unit": "Hz", "min": 1.0, "max": 10.0, "default": 5.6, "step": 0.1, "depth": "voice", "group": "Circuit" },
+      { "id": "wurli.tremolo_depth", "label": "Tremolo Depth", "unit": "%", "min": 0, "max": 100, "default": 55, "step": 1, "depth": "voice", "group": "Circuit" },
+      { "id": "wurli.power_amp_drive", "label": "200A Bark", "unit": "dB", "min": 0, "max": 18, "default": 7.0, "step": 0.2, "depth": "mechanics", "group": "Circuit" }
+    ],
+    "clavinet": [
+      { "id": "clav.pickup_a_pos", "label": "Upper Pickup", "unit": "%", "min": 6, "max": 45, "default": 16, "step": 0.5, "depth": "voice", "group": "Pickups" },
+      { "id": "clav.pickup_b_pos", "label": "Lower Pickup", "unit": "%", "min": 12, "max": 60, "default": 34, "step": 0.5, "depth": "voice", "group": "Pickups" },
+      { "id": "clav.mute_bar", "label": "Yarn Mute", "unit": "%", "min": 0, "max": 100, "default": 18, "step": 1, "depth": "voice", "group": "Strings" },
+      { "id": "clav.release_drop", "label": "Release Drop", "unit": "st", "min": -4.0, "max": 0.0, "default": -3.0, "step": 0.1, "depth": "voice", "group": "Strings" },
+      { "id": "clav.wah_pedal", "label": "Wah Pedal", "unit": "%", "min": 0, "max": 100, "default": 42, "step": 1, "depth": "voice", "group": "Pedals" },
+      { "id": "clav.phaser_rate", "label": "Phaser Rate", "unit": "Hz", "min": 0.1, "max": 6.0, "default": 1.2, "step": 0.05, "depth": "voice", "group": "Pedals" },
+      { "id": "clav.comp_squash", "label": "Comp Squash", "unit": "%", "min": 0, "max": 100, "default": 58, "step": 1, "depth": "mechanics", "group": "Pedals" }
+    ],
+    "bells": [
+      { "id": "bells.strike_pos", "label": "Strike Zone", "unit": "%", "min": 0, "max": 100, "default": 22, "step": 1, "depth": "voice", "group": "Excitation" },
+      { "id": "bells.shimmer_split", "label": "Shimmer Split", "unit": "ct", "min": 0, "max": 18, "default": 4.5, "step": 0.1, "depth": "voice", "group": "Partials" },
+      { "id": "bells.decay_scale", "label": "Bronze Decay", "unit": "s", "min": 1.0, "max": 16.0, "default": 7.5, "step": 0.1, "depth": "voice", "group": "Partials" },
+      { "id": "bells.belfry_distance", "label": "Belfry Distance", "unit": "m", "min": 0.5, "max": 85.0, "default": 14.0, "step": 0.5, "depth": "voice", "group": "Space" },
+      { "id": "bells.brightness", "label": "Alloy Brightness", "unit": "%", "min": 10, "max": 100, "default": 68, "step": 1, "depth": "voice", "group": "Partials" },
+      { "id": "bells.clapper_mass", "label": "Clapper Mass", "unit": "kg", "min": 2, "max": 60, "default": 18, "step": 1, "depth": "mechanics", "group": "Excitation" }
+    ]
+  }
+}

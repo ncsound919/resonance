@@ -1,0 +1,183 @@
+@import "tailwindcss";
+
+@theme {
+  --font-regal: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-serif-engraved: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-retro-round: "Cinzel", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans-tech: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --chassis-bg: #08090B;
+  --chassis-panel: #111317;
+  --chassis-elevated: #181B22;
+  --chassis-border: #262B35;
+  --chassis-text: #F2F0EB;
+  --chassis-muted: #8E94A0;
+  --chassis-focus: #F59E0B;
+  --face-accent: #C8A253;
+  --face-transition: 220ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--chassis-bg);
+  color: var(--chassis-text);
+  font-family: var(--font-sans-tech);
+  overflow: hidden;
+}
+
+.font-regal,
+.font-serif-engraved {
+  font-family: var(--font-regal);
+  letter-spacing: 0.14em;
+}
+
+.font-retro-round {
+  font-family: var(--font-regal);
+  letter-spacing: 0.13em;
+}
+
+.font-sans-tech {
+  font-family: var(--font-sans-tech);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Consistent Small-Sector Typography Scale */
+.text-sector-label {
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+.text-sector-micro {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.15;
+  letter-spacing: 0.08em;
+}
+
+/* Enhanced Machined Hardware Borders & Recessed Bezels */
+.chassis-bevel {
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.72),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.chassis-well {
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.94),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.chassis-stage-frame {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.chassis-split-seam {
+  position: relative;
+}
+.chassis-split-seam::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.92) 0%, rgba(255, 255, 255, 0.12) 50%, rgba(0, 0, 0, 0.92) 100%);
+  pointer-events: none;
+  z-index: 15;
+}
+
+/* Authentic Instrument Surface Finishes */
+.surface-brushed-metal {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.25) 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+.surface-tolex-black {
+  background-color: #0D0E12;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0),
+    radial-gradient(rgba(0, 0, 0, 0.5) 1px, transparent 0);
+  background-size: 6px 6px;
+  background-position: 0 0, 3px 3px;
+}
+
+.surface-ebony-lacquer {
+  background: linear-gradient(180deg, #131110 0%, #0C0B0C 55%, #070708 100%);
+}
+
+/* High contrast mode */
+.high-contrast {
+  --chassis-bg: #000000;
+  --chassis-panel: #08080A;
+  --chassis-elevated: #121216;
+  --chassis-border: #525866;
+  --chassis-text: #FFFFFF;
+  --chassis-muted: #D1D5DB;
+}
+
+/* Reduced motion compliance */
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom subtle scrollbars for Lab drawers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
