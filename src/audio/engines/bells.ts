@@ -19,6 +19,7 @@ import {
   midiToFreq,
   pickVoiceToSteal,
 } from '../dsp/primitives';
+import { AnalogMaster, VoiceAnalog, norm01 } from './analog';
 
 interface BellMode {
   ratio: number;
@@ -109,10 +110,12 @@ const MALLETS: Record<BellMallet, { contactMs: number; bright: number; level: nu
 
 class BellVoice implements PhysicalVoice {
   public readonly note: number;
+  public readonly strikeVel: number;
   private readonly sr: number;
   private readonly vel: number;
   private readonly gain: number;
   private readonly pan: number;
+  private readonly analog: VoiceAnalog;
 
   private readonly bank: ModalBank;
   private readonly freqs: Float32Array;
@@ -135,6 +138,7 @@ class BellVoice implements PhysicalVoice {
     const table = BELL_TABLES[family] ?? BELL_TABLES.church;
     this.sr = sampleRate;
     this.note = event.note;
+    this.strikeVel = clamp(event.velocity / 127, 0.02, 1);
     this.vel = clamp(event.velocity / 127, 0.02, 1);
     const f0 = event.frequency || midiToFreq(event.note);
 
@@ -148,8 +152,24 @@ class BellVoice implements PhysicalVoice {
     );
     const clapperMass = clamp(p['bells.clapper_mass'] ?? 18, 2, 60);
 
-    this.gain = 0.02 * (0.45 + 0.55 * this.vel) * mallet.level;
-    this.pan = clamp((this.note - 60) / 80, -0.5, 0.5) + (strikePos - 0.5) * 0.25;
+    // Alloy brightness is the character control: a darker, older bronze bell
+    // is also a less perfectly tuned and more temperature-sensitive one.
+    // Bells are struck metal, not an amplified pickup, so there is no pickup
+    // loading stage: only the tolerance/drift and the belfry's preamp.
+    this.analog = new VoiceAnalog(
+      sampleRate,
+      this.note,
+      0.18 + 0.46 * (1 - brightness),
+      1 - brightness,
+      0.002,
+      0.5
+    );
+
+    this.gain = 0.02 * (0.45 + 0.55 * this.vel) * mallet.level * this.analog.levelTrim;
+    this.pan =
+      clamp((this.note - 60) / 80, -0.5, 0.5) +
+      (strikePos - 0.5) * 0.25 +
+      this.analog.panTrim;
 
     // Custom partial editor (face panel) overrides the family table.
     const custom = event.extras?.bellPartials;
@@ -174,13 +194,16 @@ class BellVoice implements PhysicalVoice {
     this.bank = new ModalBank(count * 2);
     this.freqs = new Float32Array(count * 2);
     this.t60s = new Float32Array(count * 2);
+    // This particular bell was cast a few cents off concert pitch.
+    const tunedF0 = f0 * this.analog.tolRatio;
 
     for (let i = 0; i < count; i++) {
       const m = modes[i];
-      const f = Math.min(f0 * m.ratio, sampleRate * 0.45);
+      const f = Math.min(tunedF0 * m.ratio, sampleRate * 0.45);
       const amp = dbToGain(m.levelDb) * Math.pow(brightness, Math.min(1, m.ratio * 0.35));
       const strikeShape = Math.abs(Math.sin(Math.PI * (strikePos * 0.9 + 0.06) * (i + 1)));
-      const weight = amp * (0.35 + strikeShape * 0.75);
+      const weight =
+        amp * (0.35 + strikeShape * 0.75) * (1 + (this.analog.brightTrim - 1) * i * 0.2);
       const decay = Math.max(0.15, m.decay * decayScale);
       // Asymmetric mode doublet: a few cents apart, not phase-locked.
       for (let d = 0; d < 2; d++) {
@@ -199,6 +222,9 @@ class BellVoice implements PhysicalVoice {
     this.bursts.push({ at: 0, amp: 1 });
     if (this.vel > 0.25) this.bursts.push({ at: bounceSpacing, amp: 0.42 * this.vel });
     if (this.vel > 0.55) this.bursts.push({ at: bounceSpacing * 2.1, amp: 0.18 * this.vel });
+
+    // The belfry's preamp is already on when the clapper lands.
+    this.analog.gateOn();
   }
 
   public setParams(_params: ParamMap): void {}
@@ -212,28 +238,47 @@ class BellVoice implements PhysicalVoice {
   }
 
   public isActive(): boolean {
-    return !this.killed && (this.peak > 1e-5 || this.ageSec() < 0.2);
+    return (
+      !this.killed &&
+      (this.peak > 1e-5 || this.ageSec() < 0.2 || this.analog.isSounding())
+    );
+  }
+
+  public envelopeLevel(): number {
+    return this.analog.envelopeLevel();
   }
 
   public kill(): void {
     this.killed = true;
+    this.analog.hardStop();
     this.bank.reset();
     this.peak = 0;
   }
 
   public noteOff(): void {
-    // Hand-struck bells ring to modal decay; no damper.
+    // Hand-struck bells ring to modal decay; no damper. The key contact does
+    // not close the amplifier either, so the gate stays open and the shell's
+    // own exponential decay is what the listener hears.
   }
 
   public dampNow(): void {
     this.kill();
   }
 
-  public render(outL: Float32Array, outR: Float32Array, count: number): void {
+  /** Thermal drift / rail sag on the whole inharmonic mode table. */
+  private retune(): void {
+    this.bank.retunePitch(this.analog.retuneRatio(), this.freqs, this.t60s, 1, this.sr);
+  }
+
+  public render(outL: Float32Array, outR: Float32Array, count: number, rail = 1): void {
     const left = Math.sqrt(0.5 * (1 - this.pan));
     const right = Math.sqrt(0.5 * (1 + this.pan));
 
+    this.analog.tickControl(count, rail);
+    if (this.analog.consumeRetune()) this.retune();
+
     for (let i = 0; i < count; i++) {
+      const amp = this.analog.nextAmp();
       let excite = 0;
 
       // A clapper contact is a short raised-cosine force, not a single sample.
@@ -253,6 +298,8 @@ class BellVoice implements PhysicalVoice {
       // Modal bank: strike force maps through the mode-shape weights that
       // were baked into the bank at construction.
       let sample = this.bank.process(excite * (0.6 + this.vel * 1.2)) * this.gain;
+      // Belfry preamp envelope: dB-linear while the shell rings.
+      sample *= amp;
 
       if (Math.abs(sample) > this.peak) this.peak = Math.abs(sample);
       this.peak *= 0.99998;
@@ -274,9 +321,11 @@ export class BellsEngine extends BaseEngine {
   private brightness = new Biquad();
   private spaceConfigured = false;
   private family: BellFamily = 'church';
+  private readonly analog: AnalogMaster;
 
   constructor(sampleRate: number) {
     super();
+    this.analog = new AnalogMaster(sampleRate);
     this.setSampleRate(sampleRate);
   }
 
@@ -284,6 +333,26 @@ export class BellsEngine extends BaseEngine {
     this.space = new FdnReverb(this.sampleRate);
     this.brightness.lowpass(8200, 0.7, this.sampleRate);
     this.spaceConfigured = false;
+    this.analog.prepare(this.sampleRate);
+    this.configureAnalog();
+  }
+
+  /**
+   * Belfry chain: distant microphones and a location preamp. No mains hum in
+   * a tower, so this is the quietest output stage of the five.
+   */
+  private configureAnalog(): void {
+    const bright = norm01(this.p('bells.brightness', 68), 10, 100);
+    this.analog.configure({
+      drive: 0.08 + 0.2 * (1 - bright),
+      noiseFloorDb: -108,
+      humDb: -122,
+      humHz: 50,
+      dcCutHz: 18,
+      hfCutHz: 15000,
+      mechanical: false,
+      trim: 1.08,
+    });
   }
 
   protected onParamsChanged(_params: ParamMap): void {}
@@ -297,6 +366,12 @@ export class BellsEngine extends BaseEngine {
     this.space.setWet(0.18 + (dist / 85) * 0.42);
     this.brightness.lowpass(2200 + bright * 7200, 0.7, this.sampleRate);
     this.spaceConfigured = true;
+    this.configureAnalog();
+  }
+
+  public allNotesOff(): void {
+    super.allNotesOff();
+    this.analog.reset();
   }
 
   public noteOn(event: NoteEvent): void {
@@ -314,7 +389,9 @@ export class BellsEngine extends BaseEngine {
   public render(outL: Float32Array, outR: Float32Array, count: number): void {
     this.clearBus(count);
     this.voices = this.voices.filter((v) => v.isActive());
-    for (const v of this.voices) v.render(this.busL, this.busR, count);
+    const rail = this.analog.tickRail(count);
+    for (const v of this.voices) v.render(this.busL, this.busR, count, rail);
+    this.analog.setDemand(this.voiceDemand());
 
     if (!this.spaceConfigured) {
       this.space.setSpace(0.035, 7.5, 5200);
@@ -330,5 +407,8 @@ export class BellsEngine extends BaseEngine {
       outR[i] += this.space.outR * 1.05;
     }
     void this.family;
+
+    // Location preamp and the tower's noise floor.
+    this.analog.processBlock(outL, outR, count);
   }
 }

@@ -18,6 +18,7 @@ import {
   clamp,
   midiToFreq,
 } from '../dsp/primitives';
+import { AnalogMaster, VoiceAnalog, norm01 } from './analog';
 
 const TRANSVERSE_MODES = 14;
 const LONGITUDINAL_MODES = 5;
@@ -30,11 +31,13 @@ const LONG_COUPLE = 0.0009;
 
 class PianoVoice implements PhysicalVoice {
   public readonly note: number;
+  public readonly strikeVel: number;
   private readonly sr: number;
   private readonly f0: number;
   private readonly vel: number;
   private readonly gain: number;
   private readonly pan: number;
+  private readonly analog: VoiceAnalog;
 
   private readonly banks: ModalBank[] = [];
   private readonly freqs: Float32Array[] = [];
@@ -67,20 +70,46 @@ class PianoVoice implements PhysicalVoice {
   constructor(sampleRate: number, event: NoteEvent) {
     this.sr = sampleRate;
     this.note = event.note;
+    this.strikeVel = clamp(event.velocity / 127, 0.02, 1);
     this.vel = clamp(event.velocity / 127, 0.02, 1);
     this.f0 = event.frequency || midiToFreq(event.note);
 
     const p = event.params;
     const hardness = clamp((p['piano.hammer_hardness'] ?? 58) / 100, 0.05, 1);
-    const inharm = p['piano.inharmonicity'] ?? 3.2;
+    const inharm = p['piano.inharmonicity'] ?? 2.9;
     const unaCorda = clamp(p['piano.pedal_una_corda'] ?? 0, 0, 1);
 
+    // The recording chain: the soundboard's own warmth control doubles as the
+    // instrument's "how vintage is this piano" control. A warmer, older board
+    // has looser component matching and drifts more with temperature.
+    const warmth = norm01(p['piano.soundboard_warmth'] ?? 72, 0, 100);
+    this.analog = new VoiceAnalog(
+      sampleRate,
+      this.note,
+      0.18 + 0.44 * (1 - warmth),
+      warmth,
+      0.004,
+      0.4
+    );
+
     const norm = clamp((this.note - 21) / 87, 0, 1);
+    // Component tolerance: this key's string bank is never exactly on pitch.
+    const tunedF0 = this.f0 * this.analog.tolRatio;
     // Unison detune grows slightly toward the treble where the shorter strings
-    // are harder to tune; bass unisons beat more slowly.
-    const unisonCents = clamp(p['piano.unison_detune'] ?? 2.4, 0, 12) * (0.9 + 0.35 * norm);
-    // String stiffness rises with the shorter, thicker treble strings.
-    const B = inharm * 1e-4 * (0.55 + 1.75 * norm * norm);
+    // are harder to tune; bass unisons beat more slowly. The factory spread is
+    // 0.7 ct: the reference's own unisons beat at 0.44-0.66 ct (measured on the
+    // partial-4/6 envelopes of the Splendid Grand), and at the previous 2.4 ct
+    // the model's unison triplet was wide enough to scatter the partial-peak
+    // picker and collapse the measured inharmonicity (docs/REFERENCE_MATCH.md).
+    const unisonCents = clamp(p['piano.unison_detune'] ?? 0.7, 0, 12) * (0.9 + 0.35 * norm);
+    // String stiffness. Measured from the reference ladders
+    // (docs/REFERENCE_MATCH.md): the partial stretch of the Splendid Grand is
+    // B = 7.0e-5 at C3, 1.8e-4 at G3, 3.1e-4 at C4 and 6.3e-4 at G4, i.e. B
+    // grows with f0^2 across the compass. The old (0.55 + 1.75 norm^2) law was a
+    // quadratic in *keyboard position*, which is far too stiff in the bass and
+    // far too soft in the treble (it measured 1.7e-4 at C3, 1.9e-4 at G4).
+    // `piano.inharmonicity` stays the C4 value in units of 1e-4.
+    const B = inharm * 1e-4 * Math.pow(tunedF0 / 261.626, 1.383);
     const strikePos = 0.118 + norm * 0.026;
 
     // Hammer geometry: felt mass, gap to the string, stiffness from voicing.
@@ -90,18 +119,28 @@ class PianoVoice implements PhysicalVoice {
     this.power = 2.45 + hardness * 1.05;
     // Felt stiffness must be high enough that contact lasts ~0.5-1.5 ms:
     // a long, soft contact would low-pass the force and kill all upper modes.
+    // The velocity exponent is measured: the reference attack centroid rises by
+    // 1.56-2.17x between velocity 45 and 95, while the old linear
+    // (0.65 + 0.55 v) law only produced 1.27x. Felt stiffens with compression
+    // rate, so k = a + b v^1.6 (see docs/REFERENCE_MATCH.md).
     this.stiffness = (4.0e10 + hardness * 2.6e11)
-      * (0.65 + 0.55 * this.vel)
+      * (0.03 + 2.0 * Math.pow(this.vel, 1.6))
       * (0.85 + 0.40 * norm);
 
     const v0 = (0.16 + 1.42 * this.vel) * (1 - 0.18 * unaCorda);
     this.hx = -this.gap;
     this.hv = v0;
 
-    this.gain = 1.15 * (0.35 + 0.65 * this.vel);
-    this.pan = clamp((this.note - 60) / 78, -0.62, 0.62);
+    this.gain = 1.15 * (0.35 + 0.65 * this.vel) * this.analog.levelTrim;
+    this.pan = clamp((this.note - 60) / 78, -0.62, 0.62) + this.analog.panTrim;
 
-    const baseT60 = 15.5 * Math.pow(Math.max(27.5, this.f0) / 27.5, -0.62);
+    // String decay. The reference (Splendid Grand) has partial T60s of 3.8-6 s
+    // at C3 and 2.6-4.6 s at C4 with only a mild fall-off across partials; the
+    // old law gave 5.2 s at C3 partial 1 but fell to 1.0 s by partial 12, i.e.
+    // a per-partial damping that is far too steep (measured mean |ln| T60 error
+    // 0.77 before this change). Base T60 raised 1.42x and the per-partial term
+    // softened 0.085 -> 0.045, fitted on notes 48/55/60 only.
+    const baseT60 = 22.0 * Math.pow(Math.max(27.5, tunedF0) / 27.5, -0.62);
     const offsets = [-unisonCents * 0.62, 0, unisonCents * 0.71];
     const stringGains = [0.9, 1.0, 0.86];
     const unaCordaGain = [0.45, 1.0, 1.0];
@@ -113,15 +152,17 @@ class PianoVoice implements PhysicalVoice {
       const wArr = new Float32Array(TRANSVERSE_MODES);
       const ratio = Math.pow(2, offsets[s] / 1200);
       for (let n = 1; n <= TRANSVERSE_MODES; n++) {
-        const fn = n * this.f0 * ratio * Math.sqrt(1 + B * n * n);
+        const fn = n * tunedF0 * ratio * Math.sqrt(1 + B * n * n);
         const shape = Math.sin(Math.PI * n * strikePos);
         const modeDecay =
-          baseT60 / (1 + Math.pow(fn / 1750, 0.85)) / (1 + 0.085 * (n - 1));
+          baseT60 / (1 + Math.pow(fn / 1750, 0.85)) / (1 + 0.045 * (n - 1));
         // Mode weight includes soundboard radiation efficiency, which rises
         // with frequency and keeps the treble present above the hammer knee.
         let weight = Math.abs(shape) * Math.pow(n, -0.52) * (1 + 0.3 * (n - 1));
         weight *= stringGains[s];
         weight *= 1 + unaCorda * (unaCordaGain[s] - 1);
+        // A slightly brighter board radiates more of the upper partials.
+        weight *= 1 + (this.analog.brightTrim - 1) * n * 0.25;
         fArr[n - 1] = fn;
         tArr[n - 1] = modeDecay;
         wArr[n - 1] = weight;
@@ -137,13 +178,15 @@ class PianoVoice implements PhysicalVoice {
     // attack that a purely transverse string cannot produce.
     const longRatios = [6.6, 12.1, 19.4, 27.2, 36.9];
     for (let i = 0; i < LONGITUDINAL_MODES; i++) {
-      const fn = Math.min(this.f0 * longRatios[i], sampleRate * 0.44);
+      const fn = Math.min(tunedF0 * longRatios[i], sampleRate * 0.44);
       this.longFreqs[i] = fn;
       this.longT60[i] = (1.35 - i * 0.18) * (0.55 + 0.45 * this.vel);
       this.longWeights[i] = 0.5 / (1 + i * 0.9);
       this.longBank.setMode(i, fn, this.longT60[i], this.longWeights[i], sampleRate);
     }
 
+    // The amplifier is already on when the key is struck.
+    this.analog.gateOn();
   }
 
   public setParams(_params: ParamMap): void {
@@ -162,13 +205,21 @@ class PianoVoice implements PhysicalVoice {
   }
 
   public isActive(): boolean {
-    return !this.killed && (this.energy() > 2e-7 || this.ageSec() < 0.4);
+    return (
+      !this.killed &&
+      (this.energy() > 2e-7 || this.ageSec() < 0.4 || this.analog.isSounding())
+    );
+  }
+
+  public envelopeLevel(): number {
+    return this.analog.envelopeLevel();
   }
 
   private killed = false;
 
   public kill(): void {
     this.killed = true;
+    this.analog.hardStop();
     for (const b of this.banks) b.reset();
     this.longBank.reset();
   }
@@ -177,6 +228,7 @@ class PianoVoice implements PhysicalVoice {
     if (this.released) return;
     this.released = true;
     if (!this.damped) this.applyDamper();
+    this.analog.gateOff();
   }
 
   public dampNow(): void {
@@ -186,6 +238,7 @@ class PianoVoice implements PhysicalVoice {
       this.banks[s].retuneDamping(this.damperScale, this.freqs[s], this.t60s[s], this.sr);
     }
     this.longBank.retuneDamping(0.12, this.longFreqs, this.longT60, this.sr);
+    this.analog.gateOff();
   }
 
   private applyDamper(): void {
@@ -199,13 +252,26 @@ class PianoVoice implements PhysicalVoice {
     this.longBank.retuneDamping(0.1, this.longFreqs, this.longT60, this.sr);
   }
 
-  public render(outL: Float32Array, outR: Float32Array, count: number): void {
+  /** Thermal drift / rail sag: shift the whole bank, damping state preserved. */
+  private retune(): void {
+    const ratio = this.analog.retuneRatio();
+    for (let s = 0; s < STRINGS; s++) {
+      this.banks[s].retunePitch(ratio, this.freqs[s], this.t60s[s], this.damperScale, this.sr);
+    }
+    this.longBank.retunePitch(ratio, this.longFreqs, this.longT60, 0.1, this.sr);
+  }
+
+  public render(outL: Float32Array, outR: Float32Array, count: number, rail = 1): void {
     const sr = this.sr;
     const dt = 1 / (sr * 2);
     const left = Math.sqrt(0.5 * (1 - this.pan));
     const right = Math.sqrt(0.5 * (1 + this.pan));
 
+    this.analog.tickControl(count, rail);
+    if (this.analog.consumeRetune()) this.retune();
+
     for (let i = 0; i < count; i++) {
+      const amp = this.analog.nextAmp();
       let forceAcc = 0;
       // Felt contact ODE at 2x rate for a clean force pulse.
       for (let sub = 0; sub < 2; sub++) {
@@ -244,6 +310,8 @@ class PianoVoice implements PhysicalVoice {
       this.dcPrev = sample;
       this.dcBlockL = hp;
       sample = hp * this.gain;
+      // Amp envelope: exponential (dB-linear) VCA, not a linear fade.
+      sample *= amp;
 
       if (Math.abs(sample) > this.peak) this.peak = Math.abs(sample);
       this.peak *= 0.99995;
@@ -281,16 +349,35 @@ export class PianoEngine extends BaseEngine {
   private earlyGain = 0.16;
   private roomGain = 0.12;
   private postReady = false;
+  private readonly analog: AnalogMaster;
 
   constructor(sampleRate: number) {
     super();
+    this.analog = new AnalogMaster(sampleRate);
     this.early = new DelayLine(Math.ceil(sampleRate * 0.12));
     this.stereoDelay = new DelayLine(Math.ceil(sampleRate * 0.01));
     this.setSampleRate(sampleRate);
   }
 
   protected onSampleRateChanged(): void {
+    this.analog.prepare(this.sampleRate);
+    this.configureAnalog();
     this.initBanks();
+  }
+
+  /** Mic preamp + console/tape path for an acoustic instrument. */
+  private configureAnalog(): void {
+    const warmth = norm01(this.p('piano.soundboard_warmth', 72), 0, 100);
+    this.analog.configure({
+      drive: 0.12 + 0.26 * (1 - warmth),
+      noiseFloorDb: -104,
+      humDb: -116,
+      humHz: 60,
+      dcCutHz: 6,
+      hfCutHz: 18500,
+      mechanical: true,
+      trim: 1.06,
+    });
   }
 
   private initBanks(): void {
@@ -350,9 +437,20 @@ export class PianoEngine extends BaseEngine {
     this.earlyGain = 0.1 + clamp(closeY / 2.5, 0, 1) * 0.16;
     const roomY = clamp(this.p('piano.mic_room_y', 2.4), 1, 4.5);
     this.roomGain = 0.06 + (roomY / 4.5) * 0.2;
+    this.configureAnalog();
   }
 
   protected onParamsChanged(_params: ParamMap): void {}
+
+  public setSustain(down: boolean): void {
+    if (down !== this.sustainDown) this.analog.pedalNoise(down);
+    super.setSustain(down);
+  }
+
+  public allNotesOff(): void {
+    super.allNotesOff();
+    this.analog.reset();
+  }
 
   public noteOn(event: NoteEvent): void {
     const active = this.voices.filter((v) => v.isActive());
@@ -384,7 +482,10 @@ export class PianoEngine extends BaseEngine {
     for (const v of this.voices) {
       if (v.note !== note) continue;
       if (this.sustainDown) this.pedalSustained.add(v);
-      else v.noteOff();
+      else {
+        v.noteOff();
+        this.analog.keyThump(v.strikeVel);
+      }
     }
   }
 
@@ -394,7 +495,9 @@ export class PianoEngine extends BaseEngine {
     const busR = this.busR;
 
     this.voices = this.voices.filter((v) => v.isActive());
-    for (const v of this.voices) v.render(busL, busR, count);
+    const rail = this.analog.tickRail(count);
+    for (const v of this.voices) v.render(busL, busR, count, rail);
+    this.analog.setDemand(this.voiceDemand());
 
     if (!this.postReady) this.initBanks();
 
@@ -432,5 +535,8 @@ export class PianoEngine extends BaseEngine {
       outL[i] += s * 0.94 + roomIn * this.earlyGain;
       outR[i] += s * 0.9 + earlyTap * this.earlyGain * 0.85 + wide * this.roomGain;
     }
+
+    // Mic preamp, coupling caps, hum and hiss: the last stage before the host.
+    this.analog.processBlock(outL, outR, count);
   }
 }

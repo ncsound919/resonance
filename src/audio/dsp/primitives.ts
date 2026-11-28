@@ -153,6 +153,29 @@ export class ModalBank {
     }
   }
 
+  /**
+   * Shift every mode by a ratio without touching damping or shape weights.
+   * Used by the analog chain for thermal drift and rail sag: the reference
+   * `freqs`/`t60s` tables stay at nominal tuning so successive retunes never
+   * compound, and `t60Scale` carries the current damper state.
+   */
+  public retunePitch(
+    ratio: number,
+    freqs: Float32Array,
+    t60s: Float32Array,
+    t60Scale: number,
+    sampleRate: number
+  ): void {
+    for (let i = 0; i < this.count; i++) {
+      this.modes[i].set(
+        freqs[i] * ratio,
+        Math.max(0.02, t60s[i] * t60Scale),
+        sampleRate,
+        this.gains[i]
+      );
+    }
+  }
+
   public process(x: number): number {
     let sum = 0;
     for (let i = 0; i < this.count; i++) sum += this.modes[i].process(x);
@@ -335,6 +358,33 @@ export class DelayLine {
   public readInt(delay: number): number {
     const d = Math.max(0, Math.round(delay));
     return this.buf[(this.writeIdx - 1 - d) & this.mask];
+  }
+
+  /**
+   * Fractional read with 4-point cubic (Lagrange) interpolation.
+   *
+   * `read`'s linear interpolation is a lowpass whose loss grows with frequency,
+   * and in a feedback loop that loss is applied once per round trip, so its
+   * attenuation per second scales with f0. In a waveguide string that shows up
+   * as extra damping of the upper partials: at 392 Hz the half-sample case loses
+   * ~0.35 dB per trip at partial 11, i.e. a T60 of 0.44 s against 1.9 s at the
+   * fundamental, which is not what the reference does. The cubic kernel is flat
+   * to within 0.02 dB up to a quarter of the sample rate.
+   */
+  public readCubic(delay: number): number {
+    const d = delay < 1 ? 1 : delay;
+    const pos = this.writeIdx - 1 - d + this.buf.length * 2;
+    const i1 = Math.floor(pos);
+    const t = pos - i1;
+    const x0 = this.buf[(i1 - 1) & this.mask];
+    const x1 = this.buf[i1 & this.mask];
+    const x2 = this.buf[(i1 + 1) & this.mask];
+    const x3 = this.buf[(i1 + 2) & this.mask];
+    const c0 = (-t * (t - 1) * (t - 2)) / 6;
+    const c1 = ((t + 1) * (t - 1) * (t - 2)) / 2;
+    const c2 = (-(t + 1) * t * (t - 2)) / 2;
+    const c3 = ((t + 1) * t * (t - 1)) / 6;
+    return c0 * x0 + c1 * x1 + c2 * x2 + c3 * x3;
   }
 }
 

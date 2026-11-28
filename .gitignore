@@ -7,3 +7,8 @@ coverage/
 .env*
 !.env.example
 .freebuff/
+
+# Reference-match measurement artefacts (docs/REFERENCE_MATCH.md): third party
+# recordings, engine renders and result JSON. Audio is never committed.
+tools/out/
+__pycache__/

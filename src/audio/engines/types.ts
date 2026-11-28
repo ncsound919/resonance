@@ -37,7 +37,13 @@ export interface NoteEvent {
  */
 export interface PhysicalVoice {
   readonly note: number;
-  render(outL: Float32Array, outR: Float32Array, count: number): void;
+  /** Strike velocity 0..1, used by the engine for mechanical noise. */
+  readonly strikeVel: number;
+  /**
+   * @param rail Power-supply rail for this block (1 = nominal). The analog
+   *             chain detunes and closes the pickup as the rail sags.
+   */
+  render(outL: Float32Array, outR: Float32Array, count: number, rail?: number): void;
   noteOff(): void;
   /** Immediate silence (engine reset / panic). */
   kill(): void;
@@ -45,6 +51,8 @@ export interface PhysicalVoice {
   isActive(): boolean;
   energy(): number;
   ageSec(): number;
+  /** Envelope CV 0..1, this voice's share of the shared supply load. */
+  envelopeLevel(): number;
   setParams(params: ParamMap): void;
 }
 
@@ -131,6 +139,17 @@ export abstract class BaseEngine implements PhysicsEngine {
   protected p(id: string, fallback: number): number {
     const v = this.params[id];
     return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  }
+
+  /**
+   * Total program current for the shared power supply: one voice at full
+   * envelope draws 0.26 units, so a full chord sags the rail slightly and the
+   * rail recovers when the chord is released.
+   */
+  protected voiceDemand(): number {
+    let d = 0;
+    for (let i = 0; i < this.voices.length; i++) d += this.voices[i].envelopeLevel() * 0.26;
+    return d;
   }
 
   protected ensureBus(count: number): void {

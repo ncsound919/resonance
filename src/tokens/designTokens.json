@@ -65,9 +65,9 @@
     "piano": [
       { "id": "piano.hammer_hardness", "label": "Hammer Felt", "unit": "Shore", "min": 20, "max": 95, "default": 58, "step": 1, "depth": "voice", "group": "Excitation" },
       { "id": "piano.lid_angle", "label": "Lid Position", "unit": "°", "min": 0, "max": 60, "default": 48, "step": 1, "depth": "voice", "group": "Acoustics" },
-      { "id": "piano.unison_detune", "label": "Unison Spread", "unit": "ct", "min": 0, "max": 12, "default": 2.4, "step": 0.1, "depth": "voice", "group": "Strings" },
+      { "id": "piano.unison_detune", "label": "Unison Spread", "unit": "ct", "min": 0, "max": 12, "default": 0.7, "step": 0.1, "depth": "voice", "group": "Strings" },
       { "id": "piano.sympathetic_res", "label": "Sympathetic", "unit": "%", "min": 0, "max": 100, "default": 64, "step": 1, "depth": "voice", "group": "Acoustics" },
-      { "id": "piano.inharmonicity", "label": "Stretch Curve", "unit": "B×10⁴", "min": 0.5, "max": 8.0, "default": 3.2, "step": 0.1, "depth": "voice", "group": "Strings" },
+      { "id": "piano.inharmonicity", "label": "Stretch Curve", "unit": "B×10⁴", "min": 0.5, "max": 8.0, "default": 2.9, "step": 0.1, "depth": "voice", "group": "Strings" },
       { "id": "piano.soundboard_warmth", "label": "Bridge Force", "unit": "%", "min": 0, "max": 100, "default": 72, "step": 1, "depth": "voice", "group": "Acoustics" },
       { "id": "piano.pedal_damper", "label": "Damper Pedal", "unit": "", "min": 0, "max": 1, "default": 0, "step": 0.01, "depth": "mechanics", "group": "Pedals" },
       { "id": "piano.pedal_sostenuto", "label": "Sostenuto", "unit": "", "min": 0, "max": 1, "default": 0, "step": 0.01, "depth": "mechanics", "group": "Pedals" },
@@ -97,7 +97,7 @@
       { "id": "wurli.power_amp_drive", "label": "200A Bark", "unit": "dB", "min": 0, "max": 18, "default": 7.0, "step": 0.2, "depth": "mechanics", "group": "Circuit" }
     ],
     "clavinet": [
-      { "id": "clav.pickup_a_pos", "label": "Upper Pickup", "unit": "%", "min": 6, "max": 45, "default": 16, "step": 0.5, "depth": "voice", "group": "Pickups" },
+      { "id": "clav.pickup_a_pos", "label": "Upper Pickup", "unit": "%", "min": 6, "max": 45, "default": 20, "step": 0.5, "depth": "voice", "group": "Pickups" },
       { "id": "clav.pickup_b_pos", "label": "Lower Pickup", "unit": "%", "min": 12, "max": 60, "default": 34, "step": 0.5, "depth": "voice", "group": "Pickups" },
       { "id": "clav.mute_bar", "label": "Yarn Mute", "unit": "%", "min": 0, "max": 100, "default": 18, "step": 1, "depth": "voice", "group": "Strings" },
       { "id": "clav.release_drop", "label": "Release Drop", "unit": "st", "min": -4.0, "max": 0.0, "default": -3.0, "step": 0.1, "depth": "voice", "group": "Strings" },

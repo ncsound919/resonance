@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "react-example",
   "private": true,
   "version": "0.0.0",
@@ -13,7 +13,8 @@
     "spectra": "bun tools/spectrum_report.ts",
     "check:rates": "bun tools/verify_rates.ts",
     "test:engines": "bun tools/engine_tests.ts",
-    "check": "tsc --noEmit && bun tools/engine_tests.ts && bun tools/render_engines.ts && bun tools/verify_rates.ts"
+    "test:analog": "bun tools/analog_tests.ts",
+    "check": "tsc --noEmit && bun tools/engine_tests.ts && bun tools/analog_tests.ts && bun tools/render_engines.ts && bun tools/verify_rates.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -34,7 +35,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
