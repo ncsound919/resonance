@@ -1038,3 +1038,233 @@ tone stack's low-mid scoop (−4 dB peak at 1.5 kHz). Measured at C4:
 
 All four suites still pass (`engine`, `analog`, `rates`, `render`).
 
+## Round 6 — Rhodes pan vibrato, Clavinet pickup chain, presets
+
+Round 6 changes two engines for researched reasons, fixes a sign error found
+while checking a third claim, and refreshes the factory bank. `measure.py` is
+unchanged (sha256 `b2bb9f22fba963cf`); every scored number below comes from it,
+via `tools/ref_compare.py`.
+
+### 6.1 Rhodes: the "vibrato" is a constant-power pan, not tremolo
+
+The suitcase vibrato is a stereo pan between two amplifier channels driven from
+opposite ends of a pan bridge; the note never loses level while its image moves.
+The 5-pin models' light-bulb opto rounds the LFO into a trapezoid (the 4-pin
+earlier ones are smoother).
+
+| change | before | after |
+|---|---|---|
+| pan law | `L = amp·sqrt(0.5(1−pan))`, `R = amp·sqrt(0.5(1+pan))`, `pan = lfo·depth·0.75` | `L = cos θ`, `R = sin θ`, `θ = π/4 + swing·lfo`, normalised by `1/cos(π/4 − swing)` |
+| amplitude term | `amp = 1 − 0.28·depth·(0.5 + 0.5·lfo)` (a 1.25 dB level modulation at depth 48) | removed: angle only |
+| LFO | `sin(2π f t)` | trapezoid, each edge 11% of a period (`VIBRATO_LFO_EDGE`) |
+| rate | the control value in Hz | `0.4 + norm(0.5..12)·8.6`, i.e. the researched 0.4–9 Hz span |
+| depth | pan offset 0.75·depth | swing `depth·0.72·π/4` (±32.4° at 100%, a 25:1 L/R ratio) |
+
+No parameter ID, range or bridge message changed: the two existing electronic
+controls keep their meaning, and **depth 0 is the Stage piano** (mono, no LFO).
+That is the preset-level difference the brief asked for.
+
+`(L²+R²)` constancy, measured with `bun tools/rhodes_vibrato.ts` on a C4 note.
+Each row is the vibrato render divided by the depth-0 render of the same note,
+so the note's own decay and the rail sag cancel; the "vs dry" offset is
+`1/cos²(π/4 − swing)`, which is constant for a given depth by construction. The
+column that matters is the **spread**:
+
+| depth | (L²+R²) vs dry, min / max / **spread** | L/R, min / max / **swing** |
+|---|---|---|
+| 0 (Stage) | 0.00 / 0.00 / **0.00** | 0.00 / 0.00 / **0.00** |
+| 25 | 1.64 / 1.92 / **0.28** | −2.45 / +2.46 / **4.90** |
+| 48 | 0.92 / 1.19 / **0.27** | −4.90 / +4.91 / **9.82** |
+| 75 | 0.25 / 0.57 / **0.32** | −8.38 / +8.39 / **16.76** |
+| 100 | −0.18 / +0.21 / **0.39** | −12.93 / +12.94 / **25.87** |
+
+The spread stays inside ±0.5 dB at every depth while the ratio swing grows with
+the depth. For comparison, the previous law's `L²+R² = amp²` is exact, so its
+spread was `20·log10(1 − 0.28·depth)` = **−0.63 / −1.25 / −2.06 / −2.85 dB** at
+those depths: it failed the ±0.5 dB criterion at every setting.
+
+With the depth at 0 the Rhodes render is **bit-identical** to round 5 (sha256 of
+all eight `tools/out/synth_rhodes_after` files equals the round-6 re-render with
+vibrato off). That is also why the reference-match numbers are untouched: the
+measurement harness forces `rhodes.tremolo_depth = 0`.
+
+The trapezoid is visible in the L/R trajectory: at depth 100 the ratio sits at
+±12.4 dB for ~2-3 windows (20 ms grid) before crossing in ~40 ms, i.e. 11% of
+the 315 ms period — the opto lag, not a sine.
+
+### 6.2 Clavinet: the researched pickup chain
+
+| change | round 5 | round 6 |
+|---|---|---|
+| pickup response | displacement sensing, 2nd-order 170 Hz high-pass + −4 dB peak at 1.5 kHz, fitted | **first difference** (`V ∝ dD/dt`), gain compensated at f0 by `1/(2 sin(π f0/fs))` |
+| amplifier | none (the peak above was the approximation) | low shelf **−3 dB at 130 Hz**, high shelf **+3 dB at 4 kHz**, plus a 30 Hz input-coupling high-pass (the field law's DC would otherwise carry most of the peak) |
+| tone rockers | one engine-level high shelf (`brill + treble + softAmt` at 1150 Hz, up to +12 dB) | **Soft** 1st-order LP 1.5 kHz, **Medium** 2nd-order LP 1.1 kHz Q 0.7, **Treble** high shelf +2.5 dB at 1.8 kHz, **Brilliant** high shelf +3.5 dB at 3 kHz |
+| bridge pickup | `clav.pickup_a_pos` default 16% | **20%** (1/5 of the speaking length, the D6's notch position); range unchanged (6–45) |
+| field law drive | `1 + 0.5(1.1−mute) + 0.6·v` | `0.25 + 0.35·v`, and the derivative is scaled into the small-signal regime (`PICKUP_SMALL_SIGNAL`) — at the old drive a hard strike turned into a square that the tone stack removed, which **inverted the velocity response** (v127 came out 5 dB below v40) |
+| release drop | `releaseRatio = 2^(st·t/12)` — a *shorter* delay, i.e. the pitch **rose** | `2^(−st·t/12)` — the delay grows, the pitch falls |
+
+The tangent's click is still added after the difference (it is a velocity
+event), the waveguide, cubic read, loop damping and the T60 law are untouched.
+
+#### Band balance at C3/C4/G4 (measure.py `band_energy`, 1 s window)
+
+| note | band | reference | round 5 | round 6 |
+|---|---|---|---|---|
+| 48 (C3) | 20–200 | 0.0581 | 0.689 | 0.497 |
+| | 200–800 | 0.8473 | 0.253 | 0.443 |
+| | 800–2000 | 0.0864 | 0.013 | 0.054 |
+| | 2000–6000 | 0.0082 | 0.045 | 0.007 |
+| 55 (G3) | 20–200 | 0.0884 | 0.873 | 0.639 |
+| | 200–800 | 0.7602 | 0.082 | 0.286 |
+| | 800–2000 | 0.1394 | 0.037 | 0.072 |
+| 60 (C4) | 20–200 | 0.0000 | 0.000 | 0.000 |
+| | 200–800 | **0.9497** | **0.934** | **0.964** |
+| | 800–2000 | **0.0389** | **0.060** | **0.030** |
+| | 2000–6000 | 0.0113 | 0.006 | 0.005 |
+| 67 (G4) | 20–200 | 0.0000 | 0.000 | 0.000 |
+| | 200–800 | 0.8945 | 0.910 | 0.981 |
+| | 800–2000 | 0.0738 | 0.064 | 0.014 |
+| | 2000–6000 | 0.0317 | 0.026 | 0.004 |
+
+The C4 cell the brief pins is now within 0.015 / 0.009 of the reference (it was
+0.016 / 0.021 off); total |band error| over the four notes falls 2.92 → 2.14.
+The low notes improve in every band, and the 2000–6000 band improves at C3.
+**G4 regresses** (200–800 too heavy, 800–2000 five times too light) — see
+"What did not improve".
+
+#### Comb notches vs every-5th-partial
+
+`tools/clav_comb.py` reports the partials that the spectrum marks as local
+minima (≥6 dB below both neighbours), for the reference, the round-5 model, the
+shipped A+B mode and the bridge pickup alone:
+
+| note | source | partials ≥6 dB below both neighbours |
+|---|---|---|
+| 48 | reference | 14 |
+| | round 5 | 3, 14 |
+| | round 6 A+B | 4, 18 |
+| | round 6 A only | 12 |
+| 60 | reference | **5**, 18 |
+| | round 5 | 3, 14, 20 |
+| | round 6 A+B | 11, 18 |
+| 67 | reference | 4, 8, 12, 16, 20 |
+| | round 5 | 3, 14 |
+| | round 6 A+B | 11, 18 |
+
+Predicted for a pickup at 1/5 of the speaking length: nulls at 5, 10, 15, 20.
+
+What this shows is an architectural limit of the model, not a tuning choice: the
+voice is a **single** delay line, so reading it at `p·L` is a pure delay and a
+single pickup has **no** position comb at all (`A only` shows no 5/10/15 null);
+the comb comes only from *summing* two taps. The reference's own comb is
+note-dependent (C4 looks like 1/5, G4 like 1/4), which is consistent with a fixed
+pickup position against a speaking length that changes with the fret, and no
+fixed pair of fractions reproduces both. The D6's 1/5 position is implemented
+(the control's default moved 16% → 20%, its range is unchanged, and A+B/A−B still
+produce the in-phase sum / out-of-phase subtraction the brief asks for), but the
+null pattern it can produce is the pairwise one, 5/15/25 for a 10% spacing.
+
+#### Decay
+
+The chain is linear (a differentiator, two shelves, two tone filters) so a
+partial's dB slope cannot change: `T60` error 0.367 → **0.359** on the same 3
+cells, coverage unchanged at 3. Nothing was refitted.
+
+#### Release drop
+
+The brief asked to verify the magnitude. It was **wrong in sign**: the ramp
+shortened the loop delay on key-up, so the rendered pitch *rose* by the
+configured amount. `tools/clav_release.ts` + `tools/clav_release.py` measure the
+glide with an analytic-signal estimator (band-limit the fundamental, Hilbert
+phase, median instantaneous frequency), comparing the 0 st render with each
+dropped render over the same window — 35–90% of the 45 ms ramp, so the expected
+mean drop is 0.62× the control:
+
+| note | control | held f | measured mean f | measured drop | expected |
+|---|---|---|---|---|---|
+| 60 (C4) | 0 | 259.9 | 263.5 | +0.12 | 0.00 |
+| | −1 | 259.9 | 259.0 | −0.17 | −0.62 |
+| | −2 | 259.9 | 251.6 | −0.68 | −1.25 |
+| | −3 | 259.9 | 242.5 | −1.31 | −1.87 |
+| | −4 | 259.9 | 234.3 | −1.91 | −2.49 |
+
+The slope is 0.51–0.63 st per control st against 0.62 predicted, with a flat
+0 st baseline: sign, magnitude and scaling. Before the fix the same window read
++0.11…+0.54 st (the old renders are kept in `tools/out/rel_before/`), i.e. the
+pitch moved the wrong way. C3 and G4 rows are printed by the probe but are not
+quotable: their 24.8 ms window is only 3.2 / 9.7 periods and their 0 st
+baseline reads −0.10 / −0.99 st, which is estimator bias, not instrument.
+
+### 6.3 Presets
+
+`src/state/presets.ts`, 18 presets. `bun tools/engine_tests.ts` now also checks
+every preset: each id must exist in `designTokens.json`, each value must be
+inside its declared range, each key must belong to the preset's instrument, and
+each preset must load through `EngineHost.setParams` + `noteOn` and produce a
+finite, non-silent, unclipped note. All 18 pass.
+
+| instrument | presets |
+|---|---|
+| piano | **Studio Close** (new: lid 18°, XY 35 cm, room 1.2 m), Hamburg Concert Hall, Intimate Prepared Felt |
+| rhodes | **Stage 73** (new: depth 0 → mono, no vibrato, amp_blend 94), **'73 Suitcase** (depth 58 → constant-power stereo, twin cab), Close-Gap Bark & Bell |
+| wurlitzer | **Bright Reed** (new: 0.55 mm gap, felt 84), **Mellow Reed** (new: 1.7 mm gap, felt 42), 200A Studio Reed, Overdriven Comb Bite |
+| clavinet | **Yarn Mute (Dry)** (new: mute 74, no pedals, bridge pickup), **Bridge Pickup Brilliant** (new: 20% bridge, all rockers), D6 Dual-Pickup Funk (A+B), **Both Pickups Out-of-Phase (Thin)** (A−B, 20%/40%) |
+| bells | Westminster 14 m, Cathedral Tubular 28 m, Trinidad Steelpan 3.5 m, Tropical 8 m (two distinct locations were already reachable; unchanged) |
+
+### 6.4 What did not improve
+
+* **Clavinet G4 brightness.** The same tone stack that lands C4 on the reference
+  (2nd-order Medium low-pass at 1.1 kHz) makes the top note darker than the
+  reference: 200–800 0.981 vs 0.895 and 800–2000 0.014 vs 0.074 (round 5 was
+  0.910 / 0.064). One global amp cannot serve both; raising the corner to 1.4 kHz
+  fixed G4's top and broke C4's 800–2000 band (0.070 vs 0.039). The brief pins
+  C4, so C4 was kept. The reference's G4 comb is a 1/4 pattern and its C4 comb a
+  1/5 one, so its own two cells disagree about the pickup fraction.
+* **Clavinet sub-200 Hz at C3/G3.** 0.497 / 0.639 against 0.058 / 0.088 (was
+  0.689 / 0.873): improved but still 8-9x too heavy. The fundamental is at
+  ~0 dB relative to the strongest partial where the reference puts it 9 dB down.
+  The researched amp is flat down to 130 Hz and the derivative's zero at DC is
+  the only low-end cut the physics gives; reaching the reference would need a
+  high-pass at ~250 Hz, which is not the D6's amplifier.
+* **Clavinet attack/body centroid.** 446–535 Hz / 736–874 Hz (round 5:
+  1102–1313 / 1026–1265) against a reference of 1318–1736 / 1140–1518. The
+  centroid is amplitude-weighted over a 50 ms window, so the reference's
+  broadband sample noise and attack layer dominate it; the model's spectrum
+  between partials is clean (−99 dBFS floor). Round 5's 1100 Hz came from a
+  saturated tanh making a dense harmonic series, which is also what inverted the
+  velocity response once the pickup started differentiating. This is a
+  diagnostic, not a scored metric, and it is the clearest audible cost of the
+  round: the engine is now darker at the attack than the sample set.
+* **A single pickup's position comb.** See the comb table: a one-delay-line
+  waveguide cannot express it, only the interference between two taps. A
+  two-direction waveguide would be the fix, and it would invalidate the round-5
+  decay fit.
+* **The 4-pin smoother LFO** is not exposed: the brief allowed a preset-level
+  choice only, and the two existing controls are spent on rate and depth
+  (Stage/Suitcase). Adding a shape switch would mean changing the bridge
+  contract, which the brief ruled out unless unavoidable.
+
+### 6.5 Test output
+
+All four suites re-run after the final edits:
+
+* `bun tools/engine_tests.ts` — all five engines pass; the new preset block
+  passes for all 18 presets (e.g. `preset clav-mute-dry: loads and sounds
+  (peak=0.266)`). Clavinet: velocity increases level (rms40 0.050 → rms127
+  0.070), extremes peak 0.539 / 0.433.
+* `bun tools/analog_tests.ts` — pass; soak peaks 0.569–0.757, no denormals, hiss
+  −106.2 dBFS.
+* `bun tools/verify_rates.ts` — pass at 44.1/48/88.2/96 kHz (clavinet peak
+  0.397–0.429, rhodes 0.502–0.708).
+* `bun tools/render_engines.ts` — all checks pass (rhodes peak 0.524, centroid
+  344 Hz, −83.8 dB early→late; clavinet peak 0.401, centroid 614 Hz, −72.0 dB;
+  8-note chords 0.649–0.752; CPU 0.07–0.13×RT single note).
+* `bun x tsc --noEmit` — no errors in `src/audio/**` or `tools/*.ts`; the
+  remaining errors are the pre-existing `three/addons` typings in
+  `BellsFace.tsx`.
+
+New round-6 tools (all read-only wrappers around the frozen estimator):
+`tools/rhodes_vibrato.ts`, `tools/clav_comb.py`, `tools/clav_release.ts` +
+`tools/clav_release.py`, and `tools/render_note.ts --pickup-mode A`.
+
+
