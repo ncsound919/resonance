@@ -71,12 +71,13 @@ function renderNote(
   note: number,
   velocity: number,
   seconds: number,
-  params: Record<string, number>
+  params: Record<string, number>,
+  pickupMode: 'A' | 'B' | 'A+B' | 'A-B' = 'A+B'
 ) {
   const host = new EngineHost(SR);
   host.setInstrument(engine);
   host.setParams(params, {
-    clavPickupMode: 'A+B',
+    clavPickupMode: pickupMode,
     clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
     clavPedals: { wahOn: false, phaserOn: false, compOn: false },
     bellFamily: 'church',
@@ -118,6 +119,10 @@ for (let i = 0; i < process.argv.length; i++) {
 }
 
 const seconds = Number(arg('seconds') ?? 4.0);
+// Round 6: the Clavinet's comb depends on which pickup is selected, so the
+// renderer can be asked for one. Default stays A+B (the shipped setting), so
+// every earlier render is unchanged.
+const pickupMode = (arg('pickup-mode') ?? 'A+B') as 'A' | 'B' | 'A+B' | 'A-B';
 
 if (process.argv.includes('--all')) {
   const outDir = arg('out-dir') ?? join(ROOT, 'tools', 'out', 'synth');
@@ -129,7 +134,7 @@ if (process.argv.includes('--all')) {
     if (!ENGINE_IDS.includes(engine)) throw new Error(`unknown engine ${engine}`);
     for (const note of STUDY_NOTES) {
       for (const velocity of STUDY_VELOCITIES) {
-        const { l, r } = renderNote(engine, note, velocity, seconds, params);
+        const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode);
         const file = join(outDir, `${engine}_n${note}_v${velocity}.wav`);
         writeWavFloat32(file, l, r);
         let peak = 0;
@@ -143,7 +148,7 @@ if (process.argv.includes('--all')) {
   if (!ENGINE_IDS.includes(engine)) throw new Error(`unknown engine ${engine}`);
   const note = Number(arg('note') ?? 60);
   const velocity = Number(arg('velocity') ?? 95);
-  const { l, r } = renderNote(engine, note, velocity, seconds, params);
+  const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode);
   const out = arg('out') ?? join(ROOT, 'tools', 'out', `${engine}-n${note}-v${velocity}.wav`);
   writeWavFloat32(out, l, r);
   let peak = 0;

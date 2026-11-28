@@ -305,7 +305,7 @@ class ClavinetVoice implements PhysicalVoice {
         this.releaseElapsed++;
         if (this.releaseElapsed <= this.releaseSamples) {
           const t = this.releaseElapsed / this.releaseSamples;
-          this.releaseRatio = Math.pow(2, (this.releaseDrop * t) / 12);
+          this.releaseRatio = Math.pow(2, (-this.releaseDrop * t) / 12);
         }
         if (this.dampSamples > 0) {
           this.dampSamples--;
