@@ -325,10 +325,12 @@ class ClavinetVoice implements PhysicalVoice {
 
       // Pickups tap the string at their mechanical positions: the two taps
       // plus their polarity produce the Clavinet's comb notches. The bridge
-      // pickup sits at 1/5 of the speaking length (D6: notches on every 5th
-      // partial), the centre pickup further towards the middle of the string
-      // (warm, fewer notches). A = bridge, B = centre; A+B sums in phase and
-      // A-B subtracts, which is the thin out-of-phase setting.
+      // pickup sits at 1/5 of the speaking length (the D6's notch position),
+      // the centre pickup further towards the middle of the string (warm,
+      // fewer notches). A = bridge, B = centre; A+B sums in phase and A-B
+      // subtracts, which is the thin out-of-phase setting. (On a one-line
+      // waveguide a tap is a pure delay, so the cancellation — not the tap
+      // alone — is what makes the comb; docs/REFERENCE_MATCH.md, round 6.)
       const a = this.line.readCubic(this.tapA * len);
       const b = this.line.readCubic(this.tapB * len);
       const tapped = (a * this.puA + b * this.puB) * 0.5;
@@ -338,8 +340,9 @@ class ClavinetVoice implements PhysicalVoice {
       const diff = (tapped - this.prevTap) * this.velGain * PICKUP_SMALL_SIGNAL;
       this.prevTap = tapped;
       // The tangent's contact transient is a velocity event, so it is added in
-      // the velocity domain (after the difference) and keeps the amplitude
-      // that set the attack centroid in round 5.
+      // the velocity domain (after the difference) at the amplitude round 5
+      // fitted to the attack centroid. It now passes through the researched
+      // tone stack, which is why that centroid fell (round 6 report).
       let sample = diff + this.clickAmp;
 
       // Magnetic field-distance nonlinearity. The differentiator's output is

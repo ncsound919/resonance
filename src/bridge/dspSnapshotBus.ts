@@ -300,6 +300,25 @@ class DspSnapshotBus {
 
     snap.activeVoices = activeList;
 
+    // Rhodes vibrato state for the meters: the same law the engine renders
+    // (round 6) — a trapezoidal opto LFO at 0.4-9 Hz driving a constant-power
+    // pan. Computed here so both the level meters and the pan read-out use it.
+    const rhodesRateNorm = Math.max(
+      0,
+      Math.min(1, ((this.params['rhodes.tremolo_rate'] ?? 4.2) - 0.5) / 11.5)
+    );
+    const rhodesDepth = Math.max(0, Math.min(1, (this.params['rhodes.tremolo_depth'] ?? 48) / 100));
+    const rhodesSwing = rhodesDepth * (Math.PI / 4) * 0.72;
+    const rhodesEdge = 0.11;
+    const rhodesPhase = (((nowSec * (0.4 + rhodesRateNorm * 8.6)) % 1) + 1) % 1;
+    let rhodesLfo: number;
+    if (rhodesPhase < rhodesEdge) rhodesLfo = -1 + rhodesPhase / rhodesEdge;
+    else if (rhodesPhase < 0.5 - rhodesEdge) rhodesLfo = 1;
+    else if (rhodesPhase < 0.5 + rhodesEdge)
+      rhodesLfo = 1 - (rhodesPhase - (0.5 - rhodesEdge)) / (2 * rhodesEdge);
+    else if (rhodesPhase < 1 - rhodesEdge) rhodesLfo = -1;
+    else rhodesLfo = -1 + (rhodesPhase - (1 - rhodesEdge)) / rhodesEdge;
+
     // 2. Audio analyser fallback or physics waveform synthesis
     const audioLevels = synthEngine.getWaveformAndLevels(snap.outputScope);
     if (audioLevels.l > 0.005 || audioLevels.r > 0.005) {
@@ -307,24 +326,8 @@ class DspSnapshotBus {
       snap.masterLevelR = audioLevels.r;
     } else {
       const clamped = Math.min(0.96, totalEnergy * 0.45);
-      // The Rhodes fallback meters must show the same law the engine renders
-      // (round 6): a constant-power pan on a trapezoidal opto LFO, 0.4-9 Hz.
-      const rateNorm = Math.max(
-        0,
-        Math.min(1, ((this.params['rhodes.tremolo_rate'] ?? 4.2) - 0.5) / 11.5)
-      );
-      const depth = Math.max(0, Math.min(1, (this.params['rhodes.tremolo_depth'] ?? 48) / 100));
-      const swing = depth * (Math.PI / 4) * 0.72;
-      const edge = 0.11;
-      const phase = (((nowSec * (0.4 + rateNorm * 8.6)) % 1) + 1) % 1;
-      let lfo: number;
-      if (phase < edge) lfo = -1 + phase / edge;
-      else if (phase < 0.5 - edge) lfo = 1;
-      else if (phase < 0.5 + edge) lfo = 1 - (phase - (0.5 - edge)) / (2 * edge);
-      else if (phase < 1 - edge) lfo = -1;
-      else lfo = -1 + (phase - (1 - edge)) / edge;
-      const panNorm = swing > 0 ? 1 / Math.cos(Math.PI / 4 - swing) : 1;
-      const theta = Math.PI / 4 + swing * lfo;
+      const panNorm = rhodesSwing > 0 ? 1 / Math.cos(Math.PI / 4 - rhodesSwing) : 1;
+      const theta = Math.PI / 4 + rhodesSwing * rhodesLfo;
       const panL = this.activeInstrument === 'rhodes' ? panNorm * Math.cos(theta) : 1;
       const panR = this.activeInstrument === 'rhodes' ? panNorm * Math.sin(theta) : 1;
       snap.masterLevelL = Math.max(0, Math.min(1, clamped * panL));
@@ -382,15 +385,13 @@ class DspSnapshotBus {
     // 5. Rhodes telemetry
     const gap = this.params['rhodes.pickup_gap'] ?? 1.35;
     const sym = this.params['rhodes.pickup_symmetry'] ?? 0.35;
-    const tremRate = this.params['rhodes.tremolo_rate'] ?? 4.2;
-    const tremDepth = (this.params['rhodes.tremolo_depth'] ?? 48) / 100;
     snap.rhodes.tineDisplacement = primaryDisplacement;
     snap.rhodes.tonebarDisplacement = -primaryDisplacement * 0.38;
     const rawPickup = primaryDisplacement * (2.2 / Math.max(0.4, gap));
     const asymPickup = Math.tanh(rawPickup + sym * 0.32 * rawPickup * rawPickup);
     snap.rhodes.pickupOutput = asymPickup;
     snap.rhodes.operatingPoint = Math.max(-1, Math.min(1, rawPickup * 0.75 + sym * 0.3));
-    snap.rhodes.tremoloPan = Math.max(-1, Math.min(1, swing * lfo));
+    snap.rhodes.tremoloPan = Math.max(-1, Math.min(1, rhodesSwing * rhodesLfo));
     const barkFactor = Math.max(0.1, (4.5 - gap) / 4.1);
     for (let h = 0; h < 6; h++) {
       const evenBoost = h % 2 === 1 ? Math.abs(sym) * 0.45 : 0;

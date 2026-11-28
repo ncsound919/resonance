@@ -1108,6 +1108,9 @@ event), the waveguide, cubic read, loop damping and the T60 law are untouched.
 
 #### Band balance at C3/C4/G4 (measure.py `band_energy`, 1 s window)
 
+Every cell below is the `bands` field of `tools/out/compare_clav_r6_before.json`
+and `compare_clav_r6_after.json`, both written by `tools/ref_compare.py`:
+
 | note | band | reference | round 5 | round 6 |
 |---|---|---|---|---|
 | 48 (C3) | 20–200 | 0.0581 | 0.689 | 0.497 |
