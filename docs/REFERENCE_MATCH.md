@@ -420,6 +420,7 @@ Round 4 is the Wurlitzer-only fix recorded in this section.
 | 3 | felt exponent raised again; Wurlitzer clamp reverted (round-2 variant measured better) | 0.512 | **0.390 (5)** | **0.210** | **0.081** | 0.958 (5) | **0.419** | **0.380 (0.244)** |
 | 4 | Wurlitzer: harmonic modal bank replaces the one-reed + clamp generator; pickup drive dropped to sound its published law quasi-linearly | 0.512 | 0.390 (5) | 0.210 | 0.081 | **0.198 (7)** | **0.153** | **0.209 (0.176)** |
 | 5 | Rhodes: unlooped reference, constant-Q decay law, coupling loop-gain normalisation, measured mode weights; piano B re-resolved and rescaled; Clavinet matched against a CC BY 3.0 reference | 0.049² | 0.390 | 0.207 | 0.175³ (rhodes T60 0.240) | 0.198 (7) | 0.153 | — |
+| 6 | Rhodes: vibrato rebuilt as a constant-power trapezoidal pan; Clavinet: differentiating pickup, amp shelves, four tone rockers, 1/5 bridge-pickup position, release-drop sign | 0.049² | 0.390 | 0.207 | 0.175 (rhodes unchanged) | 0.198 (7) | 0.153 | — |
 
 
 ² Round 5's piano B is scored against the *resolved* reference (7 cells, the
