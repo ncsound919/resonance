@@ -1,5 +1,5 @@
-﻿/**
- * Engine 4 â€” Clavinet.
+/**
+ * Engine 4 — Clavinet.
  *
  * Signal path: tangent pulse -> bidirectional digital waveguide string ->
  * two magnetic pickups tapped at their physical positions (position-dependent
@@ -22,6 +22,19 @@ import {
   pickVoiceToSteal,
 } from '../dsp/primitives';
 import { AnalogMaster, PickupLoad, VoiceAnalog, norm01 } from './analog';
+
+/**
+ * Derivative output -> pickup drive scale.
+ *
+ * The differentiator's output is ~1 (velocity units) where the old
+ * displacement tap was ~0.4, and both the field law and the OTA load are
+ * tanh saturating. Driven at full scale, a hard strike turned into a square
+ * wave that the tone stack then removed, so velocity 127 came out *quieter*
+ * than velocity 40. Scaling down here and compensating in `gain` puts the
+ * pickup back in its small-signal regime (round 4 did the same for the
+ * Wurlitzer's capacitive pickup).
+ */
+const PICKUP_SMALL_SIGNAL = 0.2;
 
 class ClavinetVoice implements PhysicalVoice {
   public readonly note: number;
@@ -147,11 +160,19 @@ class ClavinetVoice implements PhysicalVoice {
     this.loopLp.setCutoff(loopHz, sampleRate);
 
     const norm = clamp((this.note - 29) / 59, 0, 1);
-    this.gain = 2.4 * (0.5 + this.vel * 0.7) * (1 - mute * 0.25) * this.analog.levelTrim;
+    this.gain =
+      5.0 *
+      (0.4 + this.vel * 1.0) *
+      (1 - mute * 0.25) *
+      this.analog.levelTrim;
     this.pan = clamp((this.note - 60) / 95, -0.42, 0.42) + this.analog.panTrim;
     this.dispersion.set(dispA);
 
-    this.tapA = clamp((p['clav.pickup_a_pos'] ?? 16) * 0.01, 0.04, 0.6);
+    // Physical pickup positions along the speaking length. The bridge pickup
+    // sits at 1/5 (the D6's notch pattern is every 5th partial); the other is
+    // the centre pickup, further from the termination and therefore warmer.
+    // The ranges still mean "percent of the speaking length".
+    this.tapA = clamp((p['clav.pickup_a_pos'] ?? 20) * 0.01, 0.04, 0.6);
     this.tapB = clamp((p['clav.pickup_b_pos'] ?? 34) * 0.01, 0.08, 0.72);
 
     const mode = event.extras?.clavPickupMode ?? 'A+B';
@@ -168,7 +189,7 @@ class ClavinetVoice implements PhysicalVoice {
       this.puA = 1;
       this.puB = 1;
     }
-    this.pickupDrive = 1 + (1.1 - mute) * 0.5 + this.vel * 0.6;
+    this.pickupDrive = 0.25 + 0.35 * this.vel;
 
     // Two single-coil pickups into a high-impedance amp input: 2-pole load
     // whose corner opens with tangent velocity and with the brilliant switch.
@@ -274,8 +295,12 @@ class ClavinetVoice implements PhysicalVoice {
         this.pulsePos = 1;
       }
 
-      // Release: the tangent slips and the speaking length grows slightly,
-      // so the pitch drops before the damper closes.
+      // Release: the tangent slips and the yarn damper joins the two string
+      // halves, so the speaking length grows and the pitch *falls* before the
+      // damper closes. The loop pitch is fs/delay, so a falling pitch means a
+      // longer delay: the ramp is the reciprocal of 2^(st/12). (It was written
+      // the other way round, which sharpened the note by 3 st on key-up; the
+      // measured drop is in docs/REFERENCE_MATCH.md, round 6.)
       if (this.released) {
         this.releaseElapsed++;
         if (this.releaseElapsed <= this.releaseSamples) {
@@ -310,14 +335,19 @@ class ClavinetVoice implements PhysicalVoice {
 
       // Magnetic pickup = differentiator: V ~ dD/dt, so the fundamental level
       // is restored by velGain and every partial above it gains +6 dB/oct.
-      const diff = (tapped - this.prevTap) * this.velGain;
+      const diff = (tapped - this.prevTap) * this.velGain * PICKUP_SMALL_SIGNAL;
       this.prevTap = tapped;
       // The tangent's contact transient is a velocity event, so it is added in
       // the velocity domain (after the difference) and keeps the amplitude
       // that set the attack centroid in round 5.
       let sample = diff + this.clickAmp;
 
-      // Magnetic field-distance nonlinearity.
+      // Magnetic field-distance nonlinearity. The differentiator's output is
+      // ~1 (velocity units) at the attack and ~0.4 in the sustain where the
+      // old displacement tap was ~0.4, so the field law is driven at a much
+      // lower gain than the round-5 chain used: at the old drive a hard strike
+      // folded its harmonics into a square that the tone stack then removed,
+      // which inverted the velocity response. Velocity still opens the law.
       sample = fastTanh(sample * this.pickupDrive) / this.pickupDrive;
       // Amp input coupling capacitor: whatever DC the asymmetric waveform and
       // the field nonlinearity produce is blocked before the tone stack. A
@@ -397,9 +427,9 @@ export class ClavinetEngine extends BaseEngine {
     this.trebleOn = this.toneSwitches.treble;
     this.brilliantOn = this.toneSwitches.brilliant;
     this.toneSoft.setCutoff(this.softOn ? 1500 : 22000, sr);
-    this.toneMedium.lowpass(this.mediumOn ? 1400 : 22000, 0.7, sr);
-    this.toneTreble.highShelf(1800, this.trebleOn ? 2.0 : 0.0, sr);
-    this.toneBrilliant.highShelf(3500, this.brilliantOn ? 2.5 : 0.0, sr);
+    this.toneMedium.lowpass(this.mediumOn ? 1100 : 22000, 0.7, sr);
+    this.toneTreble.highShelf(1800, this.trebleOn ? 2.5 : 0.0, sr);
+    this.toneBrilliant.highShelf(3000, this.brilliantOn ? 3.5 : 0.0, sr);
   }
 
   /** The yarn mute is the character control: a felted Clav is the older one. */

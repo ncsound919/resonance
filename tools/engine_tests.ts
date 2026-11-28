@@ -7,6 +7,7 @@
  */
 import tokens from '../src/tokens/designTokens.json';
 import { EngineHost } from '../src/audio/engines/host';
+import { PRESETS } from '../src/state/presets';
 import type { InstrumentId } from '../src/bridge/types';
 
 const SR = 48000;
@@ -218,6 +219,54 @@ for (const engine of ENGINES) {
       `extremes (${kind}) finite & unclipped`,
       `peak=${peak(ext.l).toFixed(3)}`);
   }
+}
+
+// 6. Factory presets: every value must name a declared parameter and sit
+//    inside its range, and the preset must load through the host and sound.
+console.log('\n--- factory presets ---');
+const defs = new Map<string, { min: number; max: number }>();
+for (const group of Object.values(tokens.parameters)) {
+  for (const p of group as Array<{ id: string; min: number; max: number }>) {
+    defs.set(p.id, { min: p.min, max: p.max });
+  }
+}
+const prefixOf: Record<InstrumentId, string> = {
+  piano: 'piano.',
+  rhodes: 'rhodes.',
+  wurlitzer: 'wurli.',
+  clavinet: 'clav.',
+  bells: 'bells.',
+};
+for (const preset of PRESETS) {
+  const bad: string[] = [];
+  for (const [id, value] of Object.entries(preset.params)) {
+    const def = defs.get(id);
+    if (!def) {
+      bad.push(`${id} (unknown)`);
+      continue;
+    }
+    if (!Number.isFinite(value) || value < def.min || value > def.max) {
+      bad.push(`${id}=${value} outside ${def.min}..${def.max}`);
+    }
+    if (!id.startsWith(prefixOf[preset.instrument]) && !id.startsWith('global.')) {
+      bad.push(`${id} does not belong to ${preset.instrument}`);
+    }
+  }
+  check(bad.length === 0, `preset ${preset.id}: ids in range`, bad.join('; '));
+
+  const host = new EngineHost(SR);
+  host.setInstrument(preset.instrument);
+  host.setParams({ ...params, ...preset.params }, preset.extras);
+  host.noteOn(60, 95);
+  const presetL = new Float32Array(Math.floor(0.5 * SR));
+  const presetR = new Float32Array(Math.floor(0.5 * SR));
+  for (let pos = 0; pos < presetL.length; pos += BLOCK) {
+    const n = Math.min(BLOCK, presetL.length - pos);
+    host.render(presetL.subarray(pos, pos + n), presetR.subarray(pos, pos + n), n);
+  }
+  const level = peak(presetL);
+  check(finite(presetL) && level > 1e-3 && level < 0.999,
+    `preset ${preset.id}: loads and sounds`, `peak=${level.toFixed(3)}`);
 }
 
 if (failures) {
