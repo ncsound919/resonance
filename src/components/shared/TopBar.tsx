@@ -14,6 +14,7 @@ import {
 import tokens from '../../tokens/designTokens.json';
 import { DspSnapshot, InstrumentId, Preset } from '../../bridge/types';
 import { generateCppDesignTokensHeader } from '../../tokens/tokenExporter';
+import logo from '../../assets/logo.png';
 
 import { ParameterDef } from '../../bridge/types';
 import { RotaryKnob } from './RotaryKnob';
@@ -124,6 +125,13 @@ export const TopBar: React.FC<TopBarProps> = ({
       <header className="h-11 shrink-0 bg-[#101217] surface-brushed-metal border-b border-white/15 chassis-bevel px-2.5 xl:px-3 flex items-center justify-between gap-2 select-none z-30 relative">
         {/* Zone 1: Engraved Regal Brand & Flush Instrument Face Tabs */}
         <div className="flex items-center gap-2 min-w-0 h-full">
+          <img
+            src={logo}
+            alt=""
+            aria-hidden="true"
+            className="h-6 w-6 shrink-0 rounded-[4px] object-cover"
+            style={{ mixBlendMode: 'screen', filter: 'drop-shadow(0 0 6px rgba(94,234,212,0.45))' }}
+          />
           <span className="text-[11.5px] xl:text-[12.5px] font-bold uppercase text-zinc-100 font-regal whitespace-nowrap shrink-0">
             RESONANCE
           </span>
