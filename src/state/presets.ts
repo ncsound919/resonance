@@ -231,7 +231,10 @@ export const PRESETS: Preset[] = [
     },
     extras: {
       clavPickupMode: 'A',
-      clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+      // Treble alone: a dry stab wants the tighter 1.8 kHz shelf, not the
+      // Brilliant tab's +3.5 dB at 3 kHz (and no Medium low-pass: on this
+      // researched stack Medium is a 2nd-order 1.1 kHz low-pass).
+      clavToneSwitches: { soft: false, medium: false, treble: true, brilliant: false },
       clavPedals: { wahOn: false, phaserOn: false, compOn: false },
     },
   },
@@ -240,7 +243,7 @@ export const PRESETS: Preset[] = [
     name: 'Bridge Pickup Brilliant',
     instrument: 'clavinet',
     author: 'Funk Lab',
-    description: 'Bridge pickup at the 1/5 node, every rocker up: the bright percussive D6 voice.',
+    description: 'Bridge pickup at the 1/5 node, Brilliant rocker alone: the bright percussive D6 voice.',
     params: {
       'clav.pickup_a_pos': 20,
       'clav.pickup_b_pos': 34,
@@ -252,7 +255,7 @@ export const PRESETS: Preset[] = [
     },
     extras: {
       clavPickupMode: 'A',
-      clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+      clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
       clavPedals: { wahOn: false, phaserOn: false, compOn: true },
     },
   },
@@ -261,7 +264,7 @@ export const PRESETS: Preset[] = [
     name: 'D6 Dual-Pickup Funk',
     instrument: 'clavinet',
     author: 'Funk Lab',
-    description: 'Both pickups in phase with Brilliant + Treble rockers and live envelope wah.',
+    description: 'Both pickups in phase with the Brilliant rocker alone and live envelope wah.',
     params: {
       'clav.pickup_a_pos': 20,
       'clav.pickup_b_pos': 34,
@@ -273,7 +276,7 @@ export const PRESETS: Preset[] = [
     },
     extras: {
       clavPickupMode: 'A+B',
-      clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+      clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
       clavPedals: { wahOn: true, phaserOn: false, compOn: true },
     },
   },
@@ -294,7 +297,7 @@ export const PRESETS: Preset[] = [
     },
     extras: {
       clavPickupMode: 'A-B',
-      clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+      clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
       clavPedals: { wahOn: false, phaserOn: false, compOn: true },
     },
   },

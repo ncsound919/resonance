@@ -78,7 +78,7 @@ function renderNote(
   host.setInstrument(engine);
   host.setParams(params, {
     clavPickupMode: pickupMode,
-    clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+    clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
     clavPedals: { wahOn: false, phaserOn: false, compOn: false },
     bellFamily: 'church',
     bellMallet: 'iron_clapper',

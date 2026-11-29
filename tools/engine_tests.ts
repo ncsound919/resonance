@@ -44,7 +44,7 @@ function extremes(kind: 'min' | 'max'): Record<string, number> {
 
 const extras = {
   clavPickupMode: 'A+B' as const,
-  clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+  clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
   clavPedals: { wahOn: true, phaserOn: false, compOn: true },
   bellFamily: 'church' as const,
   bellMallet: 'iron_clapper' as const,
@@ -173,6 +173,62 @@ function finite(sig: Float32Array) {
   return true;
 }
 
+/**
+ * Spectral centroid (Hz) of the 50 ms "body" window (0.10-0.15 s) — the same
+ * definition measure.py uses (Hann window, magnitude-weighted mean frequency).
+ * Printed per preset so a preset whose name says "brilliant" is visibly
+ * brighter than one that says "mute".
+ */
+function bodyCentroid(sig: Float32Array, fromSec = 0.1) {
+  const start = Math.floor(fromSec * SR);
+  const len = Math.min(Math.floor(0.05 * SR), sig.length - start);
+  const size = 4096;
+  if (len < 64) return 0;
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  for (let i = 0; i < len; i++) {
+    re[i] = sig[start + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (len - 1)));
+  }
+  // In-place radix-2 FFT (bit reversal, then butterflies).
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      const ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+  for (let span = 2; span <= size; span <<= 1) {
+    const half = span >> 1;
+    for (let i = 0; i < size; i += span) {
+      for (let k = 0; k < half; k++) {
+        const a = (-2 * Math.PI * k) / span;
+        const wr = Math.cos(a);
+        const wi = Math.sin(a);
+        const xr = re[i + k + half] * wr - im[i + k + half] * wi;
+        const xi = re[i + k + half] * wi + im[i + k + half] * wr;
+        re[i + k + half] = re[i + k] - xr;
+        im[i + k + half] = im[i + k] - xi;
+        re[i + k] += xr;
+        im[i + k] += xi;
+      }
+    }
+  }
+  let num = 0;
+  let den = 0;
+  for (let k = 1; k < size / 2; k++) {
+    const mag = Math.hypot(re[k], im[k]);
+    num += mag * ((k * SR) / size);
+    den += mag;
+  }
+  return den > 0 ? num / den : 0;
+}
+
 const params = defaultParams();
 const windowStart = Math.floor(0.28 * SR);
 
@@ -265,8 +321,10 @@ for (const preset of PRESETS) {
     host.render(presetL.subarray(pos, pos + n), presetR.subarray(pos, pos + n), n);
   }
   const level = peak(presetL);
+  const body = bodyCentroid(presetL);
   check(finite(presetL) && level > 1e-3 && level < 0.999,
-    `preset ${preset.id}: loads and sounds`, `peak=${level.toFixed(3)}`);
+    `preset ${preset.id}: loads and sounds`,
+    `peak=${level.toFixed(3)}, body centroid=${body.toFixed(0)} Hz`);
 }
 
 if (failures) {

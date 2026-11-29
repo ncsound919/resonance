@@ -63,7 +63,7 @@ function render(note: number, releaseSt: number) {
   host.setInstrument('clavinet');
   host.setParams(params, {
     clavPickupMode: 'A+B',
-    clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+    clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
     clavPedals: { wahOn: false, phaserOn: false, compOn: false },
     bellFamily: 'church',
     bellMallet: 'iron_clapper',

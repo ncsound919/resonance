@@ -380,7 +380,7 @@ export class ClavinetEngine extends BaseEngine {
   private wahOn = true;
   private phaserOn = false;
   private compOn = true;
-  private toneSwitches = { soft: false, medium: true, treble: true, brilliant: true };
+  private toneSwitches = { soft: false, medium: false, treble: false, brilliant: true };
 
   private wah = new Biquad();
   // Amplifier chain (shared, because the D6 has one amp): a low shelf and a
@@ -393,8 +393,8 @@ export class ClavinetEngine extends BaseEngine {
   private toneTreble = new Biquad();
   private toneBrilliant = new Biquad();
   private softOn = false;
-  private mediumOn = true;
-  private trebleOn = true;
+  private mediumOn = false;
+  private trebleOn = false;
   private brilliantOn = true;
   private phaserStages = [new Allpass1(0.4), new Allpass1(0.4), new Allpass1(0.4), new Allpass1(0.4)];
   private phaserPhase = 0;
@@ -422,6 +422,13 @@ export class ClavinetEngine extends BaseEngine {
    * high shelf and Brilliant a second-order high shelf. Their corners are the
    * one thing the published material does not give, so they are set from the
    * measured band balance of the reference (docs/REFERENCE_MATCH.md, round 6).
+   *
+   * Default: **Brilliant alone**. The D6 has no "all tabs up" position and
+   * players use one. Stacking Medium (the low-pass) under the two bright tabs
+   * low-passed the instrument by default: it left the body centroid at 794 Hz
+   * against the reference's 1518 Hz. Measured against that reference, Brilliant
+   * alone is the closest single tab (1721 Hz) — see tools/clav_tone_switch.py
+   * and REFERENCE_MATCH.md §6.6.
    */
   private configureTone(): void {
     const sr = this.sampleRate;

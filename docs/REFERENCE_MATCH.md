@@ -420,7 +420,7 @@ Round 4 is the Wurlitzer-only fix recorded in this section.
 | 3 | felt exponent raised again; Wurlitzer clamp reverted (round-2 variant measured better) | 0.512 | **0.390 (5)** | **0.210** | **0.081** | 0.958 (5) | **0.419** | **0.380 (0.244)** |
 | 4 | Wurlitzer: harmonic modal bank replaces the one-reed + clamp generator; pickup drive dropped to sound its published law quasi-linearly | 0.512 | 0.390 (5) | 0.210 | 0.081 | **0.198 (7)** | **0.153** | **0.209 (0.176)** |
 | 5 | Rhodes: unlooped reference, constant-Q decay law, coupling loop-gain normalisation, measured mode weights; piano B re-resolved and rescaled; Clavinet matched against a CC BY 3.0 reference | 0.049² | 0.390 | 0.207 | 0.175³ (rhodes T60 0.240) | 0.198 (7) | 0.153 | — |
-| 6 | Rhodes: vibrato rebuilt as a constant-power trapezoidal pan; Clavinet: differentiating pickup, amp shelves, four tone rockers, 1/5 bridge-pickup position, release-drop sign | 0.049² | 0.390 | 0.207 | 0.175 (rhodes unchanged) | 0.198 (7) | 0.153 | — |
+| 6 | Rhodes: vibrato rebuilt as a constant-power trapezoidal pan; Clavinet: differentiating pickup, amp shelves, four tone rockers (Brilliant default), 1/5 bridge-pickup position, release-drop sign | 0.049² | 0.390 | 0.207 | 0.175 (rhodes unchanged) | 0.198 (7) | 0.153 | — |
 
 
 ² Round 5's piano B is scored against the *resolved* reference (7 cells, the
@@ -972,6 +972,26 @@ python tools/ref_compare.py --ref-dir tools/out/ref_clav \
     --test-dir tools/out/synth_clav_after --engines clavinet \
     --f0-anchor ladder --json tools/out/compare_clav_after.json
 
+# round 6
+bun tools/rhodes_vibrato.ts                 # pan-constancy table (the meter that
+                                            # matters is the spread of (L^2+R^2),
+                                            # not its absolute value: pan_norm is
+                                            # constant per depth by design)
+bun tools/render_note.ts --all --engines clavinet --out-dir tools/out/synth_clav_r6_before
+bun tools/render_note.ts --all --engines clavinet --out-dir tools/out/synth_clav_r6_after
+python tools/ref_compare.py --ref-dir tools/out/ref_clav \
+    --test-dir tools/out/synth_clav_r6_before --engines clavinet --f0-anchor ladder \
+    --json tools/out/compare_clav_r6_before.json
+python tools/ref_compare.py --ref-dir tools/out/ref_clav \
+    --test-dir tools/out/synth_clav_r6_after --engines clavinet --f0-anchor ladder \
+    --json tools/out/compare_clav_r6_after.json
+bun tools/render_note.ts --all --engines clavinet --pickup-mode A --out-dir tools/out/clav_comb
+python tools/clav_comb.py                   # comb notches vs every-5th-partial
+bun tools/clav_release.ts                   # release-drop cells -> tools/out/rel
+python tools/clav_release.py                # measured glide vs the ramp prediction
+bun tools/clav_tone_switch.ts               # tone-tab cells -> tools/out/tone
+python tools/clav_tone_switch.py            # stack vs Brilliant vs Treble vs Soft
+
 # the round-5 before columns
 python tools/ref_compare.py --ref-dir tools/out/ref_rhodes3d --test-dir tools/out/synth \
     --engines rhodes --trust-decay rhodes --f0-anchor ladder \
@@ -1058,7 +1078,7 @@ earlier ones are smoother).
 | amplitude term | `amp = 1 − 0.28·depth·(0.5 + 0.5·lfo)` (a 1.25 dB level modulation at depth 48) | removed: angle only |
 | LFO | `sin(2π f t)` | trapezoid, each edge 11% of a period (`VIBRATO_LFO_EDGE`) |
 | rate | the control value in Hz | `0.4 + norm(0.5..12)·8.6`, i.e. the researched 0.4–9 Hz span |
-| depth | pan offset 0.75·depth | swing `depth·0.72·π/4` (±32.4° at 100%, a 25:1 L/R ratio) |
+| depth | pan offset 0.75·depth | swing `depth·0.72·π/4` (±32.4° at 100%, i.e. a 4.47:1 L/R ratio and a 26 dB swing) |
 
 No parameter ID, range or bridge message changed: the two existing electronic
 controls keep their meaning, and **depth 0 is the Stage piano** (mono, no LFO).
@@ -1092,6 +1112,12 @@ The trapezoid is visible in the L/R trajectory: at depth 100 the ratio sits at
 ±12.4 dB for ~2-3 windows (20 ms grid) before crossing in ~40 ms, i.e. 11% of
 the 315 ms period — the opto lag, not a sine.
 
+The two preset-level modes load through `EngineHost` and measure as expected:
+**Stage 73** (`rhodes.tremolo_depth = 0`) renders with an L/R swing of
+**0.00 dB** — mono, residual |L−R| 4.6e-4 for a 0.4 peak (−59 dB), which is the
+voice's own component-spread pan and is identical to round 5 — while **'73
+Suitcase** (depth 58) renders an **11.8 dB** swing.
+
 ### 6.2 Clavinet: the researched pickup chain
 
 | change | round 5 | round 6 |
@@ -1111,29 +1137,36 @@ event), the waveguide, cubic read, loop damping and the T60 law are untouched.
 Every cell below is the `bands` field of `tools/out/compare_clav_r6_before.json`
 and `compare_clav_r6_after.json`, both written by `tools/ref_compare.py`:
 
-| note | band | reference | round 5 | round 6 |
-|---|---|---|---|---|
-| 48 (C3) | 20–200 | 0.0581 | 0.689 | 0.497 |
-| | 200–800 | 0.8473 | 0.253 | 0.443 |
-| | 800–2000 | 0.0864 | 0.013 | 0.054 |
-| | 2000–6000 | 0.0082 | 0.045 | 0.007 |
-| 55 (G3) | 20–200 | 0.0884 | 0.873 | 0.639 |
-| | 200–800 | 0.7602 | 0.082 | 0.286 |
-| | 800–2000 | 0.1394 | 0.037 | 0.072 |
-| 60 (C4) | 20–200 | 0.0000 | 0.000 | 0.000 |
-| | 200–800 | **0.9497** | **0.934** | **0.964** |
-| | 800–2000 | **0.0389** | **0.060** | **0.030** |
-| | 2000–6000 | 0.0113 | 0.006 | 0.005 |
-| 67 (G4) | 20–200 | 0.0000 | 0.000 | 0.000 |
-| | 200–800 | 0.8945 | 0.910 | 0.981 |
-| | 800–2000 | 0.0738 | 0.064 | 0.014 |
-| | 2000–6000 | 0.0317 | 0.026 | 0.004 |
+| note | band | reference | round 5 | round 6 stacked (superseded) | round 6 shipped (Brilliant) |
+|---|---|---|---|---|---|
+| 48 (C3) | 20–200 | 0.0581 | 0.689 | 0.497 | 0.387 |
+| | 200–800 | 0.8473 | 0.253 | 0.443 | 0.367 |
+| | 800–2000 | 0.0864 | 0.013 | 0.054 | 0.115 |
+| | 2000–6000 | 0.0082 | 0.045 | 0.007 | 0.131 |
+| 55 (G3) | 20–200 | 0.0884 | 0.873 | 0.639 | 0.525 |
+| | 200–800 | 0.7602 | 0.082 | 0.286 | 0.245 |
+| | 800–2000 | 0.1394 | 0.037 | 0.072 | 0.164 |
+| 60 (C4) | 20–200 | 0.0000 | 0.000 | 0.000 | 0.000 |
+| | 200–800 | **0.9497** | **0.934** | **0.964** | **0.833** |
+| | 800–2000 | **0.0389** | **0.060** | **0.030** | **0.104** |
+| | 2000–6000 | 0.0113 | 0.006 | 0.005 | 0.062 |
+| 67 (G4) | 20–200 | 0.0000 | 0.000 | 0.000 | 0.000 |
+| | 200–800 | 0.8945 | 0.910 | 0.981 | 0.892 |
+| | 800–2000 | 0.0738 | 0.064 | 0.014 | 0.041 |
+| | 2000–6000 | 0.0317 | 0.026 | 0.004 | 0.067 |
 
-The C4 cell the brief pins is now within 0.015 / 0.009 of the reference (it was
-0.016 / 0.021 off); total |band error| over the four notes falls 2.92 → 2.14.
-The low notes improve in every band, and the 2000–6000 band improves at C3.
-**G4 regresses** (200–800 too heavy, 800–2000 five times too light) — see
-"What did not improve".
+The stacked column is the state the engine shipped with for most of round 6
+(`medium + treble + brilliant`); it is kept in the table because it is the
+"before" of §6.6, which changes the default to Brilliant alone. The final
+column is what ships now.
+
+With the stacked default, C4 was within 0.015 / 0.009 of the reference, and the
+all-band total had fallen 2.92 (round 5) → 2.14. With Brilliant alone (shipped)
+C4 moves to 0.833 / 0.104 — a real regression on that cell — but G4, which round
+6 had made too dark, lands on the reference (0.892 / 0.041 against
+0.895 / 0.074), so the over-the-set total is flat (2.14 → 2.12) and over the two
+bands the brief names it falls from 1.351 to 1.035. §6.6 has the three-state
+measurement and why Brilliant was chosen anyway.
 
 #### Comb notches vs every-5th-partial
 
@@ -1149,10 +1182,10 @@ shipped A+B mode and the bridge pickup alone:
 | | round 6 A only | 12 |
 | 60 | reference | **5**, 18 |
 | | round 5 | 3, 14, 20 |
-| | round 6 A+B | 11, 18 |
+| | round 6 A+B | 4, 11, 18 |
 | 67 | reference | 4, 8, 12, 16, 20 |
 | | round 5 | 3, 14 |
-| | round 6 A+B | 11, 18 |
+| | round 6 A+B | 4, 11, 18 |
 
 Predicted for a pickup at 1/5 of the speaking length: nulls at 5, 10, 15, 20.
 
@@ -1165,13 +1198,16 @@ pickup position against a speaking length that changes with the fret, and no
 fixed pair of fractions reproduces both. The D6's 1/5 position is implemented
 (the control's default moved 16% → 20%, its range is unchanged, and A+B/A−B still
 produce the in-phase sum / out-of-phase subtraction the brief asks for), but the
-null pattern it can produce is the pairwise one, 5/15/25 for a 10% spacing.
+nulls the shipped pair produces are the two-tap ones (measured 4 and 18 at C3,
+4, 11 and 18 at C4/G4), not the single-pickup every-5th pattern. The prediction
+"5, 10, 15, 20" is therefore **not** met, and cannot be met in this topology.
 
 #### Decay
 
 The chain is linear (a differentiator, two shelves, two tone filters) so a
-partial's dB slope cannot change: `T60` error 0.367 → **0.359** on the same 3
-cells, coverage unchanged at 3. Nothing was refitted.
+partial's dB slope cannot change: `T60` error 0.367 → **0.363** on the same 3
+cells after the default-tab change (0.359 with the stacked default), coverage
+unchanged at 3. Nothing was refitted.
 
 #### Release drop
 
@@ -1214,30 +1250,37 @@ finite, non-silent, unclipped note. All 18 pass.
 | clavinet | **Yarn Mute (Dry)** (new: mute 74, no pedals, bridge pickup), **Bridge Pickup Brilliant** (new: 20% bridge, all rockers), D6 Dual-Pickup Funk (A+B), **Both Pickups Out-of-Phase (Thin)** (A−B, 20%/40%) |
 | bells | Westminster 14 m, Cathedral Tubular 28 m, Trinidad Steelpan 3.5 m, Tropical 8 m (two distinct locations were already reachable; unchanged) |
 
+The four Clavinet presets now each engage **one** tone tab, so a preset differs
+by pickup mode, yarn mute, pedals and EQ rather than by leaving the Medium
+low-pass in the chain: Bridge Pickup Brilliant, D6 Dual-Pickup Funk and Both
+Pickups Out-of-Phase use Brilliant, Yarn Mute (Dry) uses Treble. `engine_tests`
+prints each preset's body centroid and the ordering is the audible one — Yarn
+Mute 912 < Out-of-Phase 1457 < Bridge Brilliant 1961 < D6 Funk 3879 Hz.
+
 ### 6.4 What did not improve
 
-* **Clavinet G4 brightness.** The same tone stack that lands C4 on the reference
-  (2nd-order Medium low-pass at 1.1 kHz) makes the top note darker than the
-  reference: 200–800 0.981 vs 0.895 and 800–2000 0.014 vs 0.074 (round 5 was
-  0.910 / 0.064). One global amp cannot serve both; raising the corner to 1.4 kHz
-  fixed G4's top and broke C4's 800–2000 band (0.070 vs 0.039). The brief pins
-  C4, so C4 was kept. The reference's G4 comb is a 1/4 pattern and its C4 comb a
-  1/5 one, so its own two cells disagree about the pickup fraction.
+* **Clavinet C4 band split.** With the shipped Brilliant default (§6.6) the C4
+  cell no longer matches: 200–800 0.833 vs 0.950 and 800–2000 0.104 vs 0.039
+  (the stacked default held 0.964 / 0.030). One global amp cannot be both bright
+  enough for the reference's centroid and dark enough for its band split; §6.6
+  records the three-state measurement and why the centroid was preferred. The
+  G4 cell that round 6 had broken is fixed by the same change (0.981 / 0.014 →
+  0.892 / 0.041 against 0.895 / 0.074).
 * **Clavinet sub-200 Hz at C3/G3.** 0.497 / 0.639 against 0.058 / 0.088 (was
   0.689 / 0.873): improved but still 8-9x too heavy. The fundamental is at
   ~0 dB relative to the strongest partial where the reference puts it 9 dB down.
   The researched amp is flat down to 130 Hz and the derivative's zero at DC is
   the only low-end cut the physics gives; reaching the reference would need a
   high-pass at ~250 Hz, which is not the D6's amplifier.
-* **Clavinet attack/body centroid.** 446–535 Hz / 736–874 Hz (round 5:
-  1102–1313 / 1026–1265) against a reference of 1318–1736 / 1140–1518. The
-  centroid is amplitude-weighted over a 50 ms window, so the reference's
-  broadband sample noise and attack layer dominate it; the model's spectrum
-  between partials is clean (−99 dBFS floor). Round 5's 1100 Hz came from a
-  saturated tanh making a dense harmonic series, which is also what inverted the
-  velocity response once the pickup started differentiating. This is a
-  diagnostic, not a scored metric, and it is the clearest audible cost of the
-  round: the engine is now darker at the attack than the sample set.
+* **Clavinet attack/body centroid.** With the shipped Brilliant default,
+  attack 1072–1228 Hz and body 1574–1793 Hz against a reference of 1318–1736 /
+  1140–1518: the body is now within 3–14% of the reference at C4/G4 (it was
+  46–42% low with the stacked default, 794 / 833 Hz). Two residuals remain. The
+  attack is still 30–38% low, because it is a 50 ms window dominated by the
+  reference's broadband sample noise and attack layer, and the model's spectrum
+  between partials is clean (−99 dBFS floor). And at C3 the body overshoots
+  (1793 against 1140): the Brilliant shelf is fixed while the note rises, so one
+  tab cannot be right at both ends. §6.6 has the three-state measurement.
 * **A single pickup's position comb.** See the comb table: a one-delay-line
   waveguide cannot express it, only the interference between two taps. A
   two-direction waveguide would be the fix, and it would invalidate the round-5
@@ -1249,25 +1292,78 @@ finite, non-silent, unclipped note. All 18 pass.
 
 ### 6.5 Test output
 
-All four suites re-run after the final edits:
+All four suites re-run after the final edits (including the §6.6 default-tab
+change):
 
-* `bun tools/engine_tests.ts` — all five engines pass; the new preset block
-  passes for all 18 presets (e.g. `preset clav-mute-dry: loads and sounds
-  (peak=0.266)`). Clavinet: velocity increases level (rms40 0.050 → rms127
-  0.070), extremes peak 0.539 / 0.433.
+* `bun tools/engine_tests.ts` — all five engines pass; the preset block passes
+  for all 18 presets (e.g. `preset clav-bridge-brilliant: loads and sounds
+  (peak=0.383, body centroid=1961 Hz)`). Clavinet: velocity increases level
+  (rms40 0.071 → rms127 0.141), extremes peak 0.635 / 0.489.
 * `bun tools/analog_tests.ts` — pass; soak peaks 0.569–0.757, no denormals, hiss
   −106.2 dBFS.
 * `bun tools/verify_rates.ts` — pass at 44.1/48/88.2/96 kHz (clavinet peak
-  0.397–0.429, rhodes 0.502–0.708).
+  0.539 / 0.570 / 0.492 / 0.494, rhodes 0.502–0.708).
 * `bun tools/render_engines.ts` — all checks pass (rhodes peak 0.524, centroid
-  344 Hz, −83.8 dB early→late; clavinet peak 0.401, centroid 614 Hz, −72.0 dB;
-  8-note chords 0.649–0.752; CPU 0.07–0.13×RT single note).
-* `bun x tsc --noEmit` — no errors in `src/audio/**` or `tools/*.ts`; the
-  remaining errors are the pre-existing `three/addons` typings in
-  `BellsFace.tsx`.
+  344 Hz, −83.8 dB early→late; clavinet peak 0.579, centroid **1419 Hz**,
+  −76.7 dB; 8-note chords 0.649–0.764; CPU 0.07–0.14×RT single note).
+* `bun x tsc --noEmit` — no errors in `src/audio/**`, `src/state/**` or
+  `tools/*.ts`; the remaining errors are the pre-existing `three/addons` typings
+  in `BellsFace.tsx`.
 
 New round-6 tools (all read-only wrappers around the frozen estimator):
 `tools/rhodes_vibrato.ts`, `tools/clav_comb.py`, `tools/clav_release.ts` +
-`tools/clav_release.py`, and `tools/render_note.ts --pickup-mode A`.
+`tools/clav_release.py`, `tools/clav_tone_switch.ts` + `.py`, and
+`tools/render_note.ts --pickup-mode A`.
+
+### 6.6 Default tone tab: the instrument was dull because three rockers were down
+
+The researched tone stack makes Medium a 2nd-order low-pass at 1.1 kHz. Round 6
+shipped with `medium + treble + brilliant` engaged, which stacked a low-pass under
+the two bright shelves: measured against the CC BY 3.0 reference at C4, the body
+centroid came out at 794 Hz where the recording sits at 1518 Hz. The D6 has no
+"all tabs up" position and players use one, so the default is now **Brilliant
+alone**. The engine default, the UI's initial switch state and every measurement
+harness were changed together; a preset can still set (and stack) its own
+switches, and the four Clavinet presets now each name a single tab (§6.3).
+
+`bun tools/clav_tone_switch.ts` + `python tools/clav_tone_switch.py` render the
+same cells in four states and measure them with `measure.py` alone. C4, velocity
+45:
+
+| state | attack | body | 200–800 | 800–2000 | 2000–6000 |
+|---|---|---|---|---|---|
+| reference | 1736 | **1518** | 0.950 | 0.039 | 0.011 |
+| (a) old default: Medium+Treble+Brilliant | 460 | 794 | **0.964** | **0.030** | 0.005 |
+| (b) **Brilliant only** (chosen) | **1072** | **1721** | 0.833 | 0.104 | 0.062 |
+| (c) Treble only | 881 | 1134 | 0.890 | 0.095 | 0.014 |
+
+G4, same measurement:
+
+| state | attack | body | 200–800 | 800–2000 |
+|---|---|---|---|---|
+| reference | 1635 | 1490 | 0.895 | 0.074 |
+| (a) stack | 506 | 833 | 0.981 | 0.014 |
+| (b) Brilliant | 1228 | 1574 | 0.892 | 0.041 |
+| (c) Treble | 996 | 1151 | 0.936 | 0.044 |
+
+**Choice: Brilliant.** It is the closest single tab to the reference centroid on
+both windows at both C4 and G4 (body 1721 vs 1518 and 1574 vs 1490), and the
+follow-up's parenthetical — "Brilliant, or Treble if that measures closer" — does
+not fire: Treble's body centroid is 1134 Hz at C4, 25% low, and 1151 Hz at G4.
+
+**The C4 band match does regress, and no single tab avoids it.** Brilliant's C4
+bands are 0.833 / 0.104 / 0.062 against 0.950 / 0.039 / 0.011; Treble, the
+band-safer of the two, is 0.890 / 0.095 / 0.014, i.e. it still puts 2.4x the
+reference's energy in 800–2000 Hz and is worse than round 5's 0.060. So the
+condition "without regressing the C4 band match" is unsatisfiable with one tab —
+the stacked default was the only state that held that cell. The cost is
+accepted because (i) the follow-up's parenthetical selects Brilliant, (ii) the G4
+cell that round 6 had made five times too dark is fixed (0.981 / 0.014 →
+0.892 / 0.041), and (iii) the aggregate error over the two named bands across
+all four notes falls 1.351 → 1.035 (all four bands: 2.14 → 2.12). The
+2000–6000 band is the one that grows everywhere (0.062 at C4 against 0.011), and
+it is the diagnostic that says the added brightness is real harmonic energy, not
+the reference's broadband sample noise. Nothing was retuned to hide it: the amp
+shelves (130 Hz / 4 kHz) and the rocker corners are untouched, as instructed.
 
 

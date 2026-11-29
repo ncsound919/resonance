@@ -14,6 +14,7 @@
  *   bun tools/rhodes_vibrato.ts
  */
 import { EngineHost } from '../src/audio/engines/host';
+import { PRESETS } from '../src/state/presets';
 import tokens from '../src/tokens/designTokens.json';
 
 const SR = 48000;
@@ -34,7 +35,7 @@ function render(depth: number, note: number, seconds: number) {
   host.setInstrument('rhodes');
   host.setParams(params, {
     clavPickupMode: 'A+B',
-    clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+    clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
     clavPedals: { wahOn: false, phaserOn: false, compOn: false },
     bellFamily: 'church',
     bellMallet: 'iron_clapper',
@@ -131,3 +132,34 @@ for (let k = 0; k < 16; k++) {
   line.push(db(fw[idx].ls / Math.max(1e-20, fw[idx].rs)).toFixed(1));
 }
 console.log(`ratio dB: ${line.join(' ')}`);
+
+// The two preset-level modes: Stage must be mono (L == R), Suitcase must pan.
+const presetByName = new Map(PRESETS.map((p) => [p.id, p]));
+for (const id of ['rhodes-stage-73', 'rhodes-73-suitcase']) {
+  const preset = presetByName.get(id);
+  if (!preset) continue;
+  const params = { ...defaultParams(), ...preset.params };
+  const host = new EngineHost(SR);
+  host.setInstrument('rhodes');
+  host.setParams(params, {});
+  host.noteOn(NOTE, 95);
+  const n = Math.round(SR * 1.2);
+  const l = new Float32Array(n);
+  const r = new Float32Array(n);
+  for (let pos = 0; pos < n; pos += BLOCK) host.render(l.subarray(pos, pos + BLOCK), r.subarray(pos, pos + BLOCK), BLOCK);
+  let maxDiff = 0;
+  let lo = Infinity;
+  let hi = -Infinity;
+  const w = windows(l, r);
+  for (let i = 0; i < l.length; i++) maxDiff = Math.max(maxDiff, Math.abs(l[i] - r[i]));
+  for (const x of w) {
+    if (x.t < 0.1 || x.ls < 1e-9 || x.rs < 1e-9) continue;
+    const ratio = db(x.ls / x.rs);
+    lo = Math.min(lo, ratio);
+    hi = Math.max(hi, ratio);
+  }
+  console.log(
+    `preset ${id}: depth ${preset.params['rhodes.tremolo_depth']}, max|L-R| ${maxDiff.toExponential(2)}, ` +
+      `L/R swing ${(hi - lo).toFixed(2)} dB`
+  );
+}

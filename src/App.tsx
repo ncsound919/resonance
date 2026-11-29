@@ -82,8 +82,8 @@ export default function App() {
   const [clavPickupMode, setClavPickupMode] = useState<ClavPickupMode>('A+B');
   const [clavToneSwitches, setClavToneSwitches] = useState<ClavToneSwitches>({
     soft: false,
-    medium: true,
-    treble: true,
+    medium: false,
+    treble: false,
     brilliant: true,
   });
   const [clavPedals, setClavPedals] = useState({ wahOn: true, phaserOn: false, compOn: true });

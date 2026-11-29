@@ -39,7 +39,7 @@ function defaultParams(): Record<string, number> {
 
 const extras = {
   clavPickupMode: 'A+B' as const,
-  clavToneSwitches: { soft: false, medium: true, treble: true, brilliant: true },
+  clavToneSwitches: { soft: false, medium: false, treble: false, brilliant: true },
   clavPedals: { wahOn: true, phaserOn: false, compOn: true },
   bellFamily: 'church' as const,
   bellMallet: 'iron_clapper' as const,
