@@ -190,9 +190,9 @@ class WurlitzerVoice implements PhysicalVoice {
     // with reed excursion (velocity) and closes as the reed loses energy.
     this.pickup = new PickupLoad(
       sampleRate,
-      3200 * this.analog.brightTrim,
+      2400 * this.analog.brightTrim,
       0.2 + 0.2 * (1 - this.overlap),
-      0.06 + 0.26 * driveNorm
+      0.06 + 0.22 * driveNorm
     );
     this.updatePickup();
 
@@ -417,11 +417,11 @@ export class WurlitzerEngine extends BaseEngine {
   protected onSampleRateChanged(): void {
     const sr = this.sampleRate;
     this.toneHp.highpass(120, 0.7, sr);
-    this.toneLp.lowpass(5200, 0.8, sr);
-    this.tonePeak.peaking(760, 1.2, 2.4, sr);
+    this.toneLp.lowpass(2800, 0.72, sr);
+    this.tonePeak.peaking(760, 1.2, 1.2, sr);
     this.cabHp.highpass(95, 0.65, sr);
-    this.cabPeak.peaking(1750, 1.3, 2.8, sr);
-    this.cabLp.lowpass(3600, 0.75, sr);
+    this.cabPeak.peaking(1500, 1.1, -1.5, sr);
+    this.cabLp.lowpass(1800, 0.75, sr);
     this.speakerRes.setCutoff(140, sr);
     this.analog.prepare(this.sampleRate);
     this.configureAnalog();
@@ -503,7 +503,7 @@ export class WurlitzerEngine extends BaseEngine {
       const shaped = Math.pow(lfo, 1.6);
       this.lfoPhase += phaseInc;
       if (this.lfoPhase > Math.PI * 2) this.lfoPhase -= Math.PI * 2;
-      amp *= 1 - this.tremDepth * (1 - shaped) * 0.85;
+      if (!this.measurementMode) amp *= 1 - this.tremDepth * (1 - shaped) * 0.85;
 
       // Tone stack then the small internal speaker.
       let s = this.tonePeak.process(this.toneLp.process(this.toneHp.process(amp)));
@@ -515,7 +515,7 @@ export class WurlitzerEngine extends BaseEngine {
     }
 
     // Output transformer and the 200A's unregulated supply noise.
-    this.analog.processBlock(outL, outR, count);
+    if (!this.measurementMode) this.analog.processBlock(outL, outR, count);
   }
 }
 

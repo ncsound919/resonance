@@ -18,6 +18,8 @@ export interface EngineExtras {
   clavPickupMode?: ClavPickupMode;
   clavToneSwitches?: ClavToneSwitches;
   clavPedals?: { wahOn: boolean; phaserOn: boolean; compOn: boolean };
+  /** Disable room/analog coloration and optional FX for objective comparison. */
+  measurementMode?: boolean;
 }
 
 export interface NoteEvent {
@@ -70,6 +72,7 @@ export interface PhysicsEngine {
   setParams(params: ParamMap): void;
   setPitchBend(semitones: number): void;
   setSustain(down: boolean): void;
+  setMeasurementMode(enabled: boolean): void;
   noteOn(event: NoteEvent): void;
   noteOff(note: number): void;
   allNotesOff(): void;
@@ -87,6 +90,7 @@ export abstract class BaseEngine implements PhysicsEngine {
   protected params: ParamMap = {};
   protected sustainDown = false;
   protected pitchBend = 0;
+  protected measurementMode = false;
   protected voices: PhysicalVoice[] = [];
   /** Voices whose key is up but whose damper is still held by the pedal. */
   protected pedalSustained = new Set<PhysicalVoice>();
@@ -110,6 +114,10 @@ export abstract class BaseEngine implements PhysicsEngine {
 
   public setPitchBend(semitones: number): void {
     this.pitchBend = semitones;
+  }
+
+  public setMeasurementMode(enabled: boolean): void {
+    this.measurementMode = enabled;
   }
 
   public setSustain(down: boolean): void {

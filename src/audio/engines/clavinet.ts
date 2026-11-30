@@ -124,8 +124,8 @@ class ClavinetVoice implements PhysicalVoice {
     // per-partial T60 is flat to within 1.6x across partials 4-11, so the corner
     // is put above the audible band and the decay is carried by `loopGain`
     // alone (OnePole clamps it to 0.49 fs).
-    const loopFilter = (softTone: boolean) => (softTone ? 5200 : 24000);
-    const loopHz = loopFilter(soft) * (1 - mute * 0.62) * (brill ? 1.1 : 0.9);
+    const loopFilter = (softTone: boolean) => (softTone ? 5000 : 16000);
+    const loopHz = loopFilter(soft) * (1 - mute * 0.62) * (brill ? 1.08 : 0.9);
     const a = 1 - Math.exp((-2 * Math.PI * loopHz) / sampleRate);
     const filterDelay = a > 1e-6 ? (1 - a) / a : 0;
     const allpassDelay = (1 - dispA) / (1 + dispA);
@@ -410,7 +410,7 @@ export class ClavinetEngine extends BaseEngine {
 
   protected onSampleRateChanged(): void {
     this.ampLow.lowShelf(130, -3, this.sampleRate);
-    this.ampHigh.highShelf(4000, 3, this.sampleRate);
+    this.ampHigh.highShelf(4000, 1.5, this.sampleRate);
     this.analog.prepare(this.sampleRate);
     this.configureAnalog();
     this.configureTone();
@@ -439,7 +439,7 @@ export class ClavinetEngine extends BaseEngine {
     this.toneSoft.setCutoff(this.softOn ? 1500 : 22000, sr);
     this.toneMedium.lowpass(this.mediumOn ? 1100 : 22000, 0.7, sr);
     this.toneTreble.highShelf(1800, this.trebleOn ? 2.5 : 0.0, sr);
-    this.toneBrilliant.highShelf(3000, this.brilliantOn ? 3.5 : 0.0, sr);
+    this.toneBrilliant.highShelf(3000, this.brilliantOn ? 2.0 : 0.0, sr);
   }
 
   /** The yarn mute is the character control: a felted Clav is the older one. */
@@ -533,10 +533,10 @@ export class ClavinetEngine extends BaseEngine {
       let sample = (this.busL[i] + this.busR[i]) * 0.5;
 
       // Wah: a pedal-swept resonant band-pass in front of the amp.
-      sample = this.wah.process(sample);
+      if (!this.measurementMode) sample = this.wah.process(sample);
 
       // 4-stage phaser with an LFO sweeping the allpass break frequencies.
-      if (this.phaserOn) {
+      if (!this.measurementMode && this.phaserOn) {
         const mod = 0.18 + 0.28 * (0.5 + 0.5 * Math.sin(this.phaserPhase));
         for (const st of this.phaserStages) st.set(mod);
         let phased = sample;
@@ -562,13 +562,13 @@ export class ClavinetEngine extends BaseEngine {
       const thresh = 0.55 - squash * 0.35;
       const target = this.compEnv > thresh ? Math.pow(thresh / this.compEnv, 0.65 * squash) : 1;
       this.compGain += (target - this.compGain) * 0.002;
-      if (this.compOn) sample *= this.compGain;
+      if (!this.measurementMode && this.compOn) sample *= this.compGain;
 
       outL[i] += sample * 0.95;
       outR[i] += sample * 0.95;
     }
 
     // Amp output transformer, unregulated supply and mains hum.
-    this.analog.processBlock(outL, outR, count);
+    if (!this.measurementMode) this.analog.processBlock(outL, outR, count);
   }
 }

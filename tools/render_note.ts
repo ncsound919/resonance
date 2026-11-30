@@ -72,7 +72,8 @@ function renderNote(
   velocity: number,
   seconds: number,
   params: Record<string, number>,
-  pickupMode: 'A' | 'B' | 'A+B' | 'A-B' = 'A+B'
+  pickupMode: 'A' | 'B' | 'A+B' | 'A-B' = 'A+B',
+  dry = false,
 ) {
   const host = new EngineHost(SR);
   host.setInstrument(engine);
@@ -83,7 +84,9 @@ function renderNote(
     bellFamily: 'church',
     bellMallet: 'iron_clapper',
     tierceMode: 'minor',
+    measurementMode: dry,
   });
+  host.setMeasurementMode(dry);
   // Settle the control-rate state before the strike.
   const pre = new Float32Array(BLOCK);
   const pre2 = new Float32Array(BLOCK);
@@ -109,6 +112,8 @@ const ENGINE_IDS: InstrumentId[] = ['piano', 'rhodes', 'wurlitzer', 'clavinet', 
 const STUDY_ENGINES: InstrumentId[] = ['piano', 'rhodes', 'wurlitzer'];
 const STUDY_NOTES = [48, 55, 60, 67];
 const STUDY_VELOCITIES = [45, 95];
+const PLAN_NOTES = [48, 55, 60, 67, 72];
+const PLAN_VELOCITIES = [32, 64, 96, 127];
 
 const params = defaultParams();
 // Optional overrides for experiments: --set piano.hammer_hardness=70
@@ -119,39 +124,59 @@ for (let i = 0; i < process.argv.length; i++) {
 }
 
 const seconds = Number(arg('seconds') ?? 4.0);
-// Round 6: the Clavinet's comb depends on which pickup is selected, so the
-// renderer can be asked for one. Default stays A+B (the shipped setting), so
-// every earlier render is unchanged.
+const dry = process.argv.includes('--dry') || process.argv.includes('--measurement');
 const pickupMode = (arg('pickup-mode') ?? 'A+B') as 'A' | 'B' | 'A+B' | 'A-B';
 
-if (process.argv.includes('--all')) {
+function parseNumList(name: string, fallback: number[]): number[] {
+  const raw = arg(name);
+  if (!raw) return fallback;
+  return raw.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+}
+
+if (process.argv.includes('--all') || process.argv.includes('--matrix')) {
   const outDir = arg('out-dir') ?? join(ROOT, 'tools', 'out', 'synth');
   const only = arg('engines');
   const engines = only
     ? (only.split(',').map((s) => s.trim()) as InstrumentId[])
-    : STUDY_ENGINES;
+    : (process.argv.includes('--matrix') ? ['piano', 'rhodes', 'wurlitzer', 'clavinet'] as InstrumentId[] : STUDY_ENGINES);
+  const notes = parseNumList('notes', process.argv.includes('--matrix') ? PLAN_NOTES : STUDY_NOTES);
+  const velocities = parseNumList('vels', process.argv.includes('--matrix') ? PLAN_VELOCITIES : STUDY_VELOCITIES);
+  const manifest: Array<Record<string, unknown>> = [];
   for (const engine of engines) {
     if (!ENGINE_IDS.includes(engine)) throw new Error(`unknown engine ${engine}`);
-    for (const note of STUDY_NOTES) {
-      for (const velocity of STUDY_VELOCITIES) {
-        const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode);
+    for (const note of notes) {
+      for (const velocity of velocities) {
+        const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode, dry);
         const file = join(outDir, `${engine}_n${note}_v${velocity}.wav`);
         writeWavFloat32(file, l, r);
         let peak = 0;
-        for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
-        console.log(`${file}  peak ${peak.toFixed(3)}`);
+        let nan = 0;
+        for (let i = 0; i < l.length; i++) {
+          const a = Math.abs(l[i]);
+          const b = Math.abs(r[i]);
+          if (!Number.isFinite(a) || !Number.isFinite(b)) nan++;
+          if (a > peak) peak = a;
+          if (b > peak) peak = b;
+        }
+        const row = { engine, note, velocity, seconds, dry, pickupMode, file, peak, nan };
+        manifest.push(row);
+        console.log(`${file}  peak ${peak.toFixed(3)}${nan ? ` nan ${nan}` : ''}`);
       }
     }
   }
+  const manifestPath = arg('manifest') ?? join(outDir, 'manifest.json');
+  mkdirSync(dirname(manifestPath), { recursive: true });
+  writeFileSync(manifestPath, JSON.stringify({ sr: SR, seconds, dry, pickupMode, rows: manifest }, null, 2));
+  console.log(`wrote ${manifestPath}`);
 } else {
   const engine = (arg('engine') ?? 'piano') as InstrumentId;
   if (!ENGINE_IDS.includes(engine)) throw new Error(`unknown engine ${engine}`);
   const note = Number(arg('note') ?? 60);
   const velocity = Number(arg('velocity') ?? 95);
-  const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode);
+  const { l, r } = renderNote(engine, note, velocity, seconds, params, pickupMode, dry);
   const out = arg('out') ?? join(ROOT, 'tools', 'out', `${engine}-n${note}-v${velocity}.wav`);
   writeWavFloat32(out, l, r);
   let peak = 0;
   for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
-  console.log(`${out}  peak ${peak.toFixed(3)}`);
+  console.log(`${out}  peak ${peak.toFixed(3)}${dry ? ' dry' : ''}`);
 }

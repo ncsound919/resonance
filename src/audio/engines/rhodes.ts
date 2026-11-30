@@ -149,11 +149,12 @@ class RhodesVoice implements PhysicalVoice {
 
     // Pickup + cable + preamp input: a resonant 2-pole load whose corner
     // opens as the tine swings further into the gap on a hard strike.
+    const noteNorm = clamp((this.note - 28) / 72, 0, 1);
     this.pickup = new PickupLoad(
       sampleRate,
-      1250 * this.analog.brightTrim,
-      0.16 + 0.24 * norm01(gap, 4.5, 0.4),
-      0.08 + 0.3 * driveNorm
+      (2400 + 1400 * (1 - noteNorm)) * this.analog.brightTrim,
+      0.14 + 0.22 * norm01(gap, 4.5, 0.4),
+      0.08 + 0.28 * driveNorm
     );
     this.updatePickup();
 
@@ -479,7 +480,7 @@ export class RhodesEngine extends BaseEngine {
 
     const sr = this.sampleRate;
     const phaseInc = (2 * Math.PI * this.tremRate) / sr;
-    const vibrato = this.vibratoSwing > 0;
+    const vibrato = !this.measurementMode && this.vibratoSwing > 0;
 
     for (let i = 0; i < count; i++) {
       const dry = (this.busL[i] + this.busR[i]) * 0.5;
@@ -519,7 +520,7 @@ export class RhodesEngine extends BaseEngine {
     }
 
     // Output transformer, coupling caps, hiss and mains hum.
-    this.analog.processBlock(outL, outR, count);
+    if (!this.measurementMode) this.analog.processBlock(outL, outR, count);
   }
 
   /**

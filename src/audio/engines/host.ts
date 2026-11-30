@@ -93,6 +93,13 @@ export class EngineHost {
     this.tuneCents = tuneCents;
   }
 
+  public setMeasurementMode(enabled: boolean): void {
+    this.extras = { ...this.extras, measurementMode: enabled };
+    for (const id of Object.keys(this.engines) as InstrumentId[]) {
+      this.engines[id].setMeasurementMode(enabled);
+    }
+  }
+
   public noteOn(note: number, velocity: number, options?: HostEventOptions): void {
     const engine = this.engines[this.active];
     const detune =

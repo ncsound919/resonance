@@ -14,6 +14,7 @@ import {
   Biquad,
   DelayLine,
   ModalBank,
+  Rng,
   pickVoiceToSteal,
   clamp,
   midiToFreq,
@@ -40,8 +41,10 @@ class PianoVoice implements PhysicalVoice {
   private readonly analog: VoiceAnalog;
 
   private readonly banks: ModalBank[] = [];
+  private readonly promptBanks: ModalBank[] = [];
   private readonly freqs: Float32Array[] = [];
   private readonly t60s: Float32Array[] = [];
+  private readonly promptT60s: Float32Array[] = [];
   private readonly bankWeights: Float32Array[] = [];
 
   private readonly longBank = new ModalBank(LONGITUDINAL_MODES);
@@ -66,17 +69,22 @@ class PianoVoice implements PhysicalVoice {
   private peak = 0;
   private dcBlockL = 0;
   private dcPrev = 0;
+  private noiseRng: Rng = new Rng(1);
+  private noiseLp = 0;
+  private hammerNoiseGain = 0;
 
   constructor(sampleRate: number, event: NoteEvent) {
     this.sr = sampleRate;
     this.note = event.note;
     this.strikeVel = clamp(event.velocity / 127, 0.02, 1);
     this.vel = clamp(event.velocity / 127, 0.02, 1);
+    this.noiseRng = new Rng(((event.note * 131 + Math.round(this.vel * 127) * 17 + 1) | 0) >>> 0);
     this.f0 = event.frequency || midiToFreq(event.note);
 
     const p = event.params;
     const hardness = clamp((p['piano.hammer_hardness'] ?? 58) / 100, 0.05, 1);
     const inharm = p['piano.inharmonicity'] ?? 2.9;
+    this.hammerNoiseGain = (0.0015 + 0.006 * hardness) * (0.2 + 0.8 * this.vel);
     const unaCorda = clamp(p['piano.pedal_una_corda'] ?? 0, 0, 1);
 
     // The recording chain: the soundboard's own warmth control doubles as the
@@ -108,8 +116,10 @@ class PianoVoice implements PhysicalVoice {
     // grows with f0^2 across the compass. The old (0.55 + 1.75 norm^2) law was a
     // quadratic in *keyboard position*, which is far too stiff in the bass and
     // far too soft in the treble (it measured 1.7e-4 at C3, 1.9e-4 at G4).
-    // `piano.inharmonicity` stays the C4 value in units of 1e-4.
-    const B = inharm * 1e-4 * Math.pow(tunedF0 / 261.626, 1.383);
+    // `piano.inharmonicity` stays the C4 value in units of 1e-4, but scaled
+    // to a concert-grand/Pianoteq-like inharmonicity profile (lower than the
+    // Splendid Grand SFZ, closer to a Steinway D). Upper partials stay cleaner.
+    const B = inharm * 0.38e-4 * Math.pow(tunedF0 / 261.626, 1.18);
     const strikePos = 0.118 + norm * 0.026;
 
     // Hammer geometry: felt mass, gap to the string, stiffness from voicing.
@@ -123,54 +133,75 @@ class PianoVoice implements PhysicalVoice {
     // 1.56-2.17x between velocity 45 and 95, while the old linear
     // (0.65 + 0.55 v) law only produced 1.27x. Felt stiffens with compression
     // rate, so k = a + b v^1.6 (see docs/REFERENCE_MATCH.md).
-    this.stiffness = (4.0e10 + hardness * 2.6e11)
-      * (0.03 + 2.0 * Math.pow(this.vel, 1.6))
+    this.stiffness = (5.0e10 + hardness * 3.2e11)
+      * (0.04 + 2.4 * Math.pow(this.vel, 1.55))
       * (0.85 + 0.40 * norm);
 
     const v0 = (0.16 + 1.42 * this.vel) * (1 - 0.18 * unaCorda);
     this.hx = -this.gap;
     this.hv = v0;
 
-    this.gain = 1.15 * (0.35 + 0.65 * this.vel) * this.analog.levelTrim;
+    this.gain = 0.95 * (0.35 + 0.65 * this.vel) * this.analog.levelTrim;
     this.pan = clamp((this.note - 60) / 78, -0.62, 0.62) + this.analog.panTrim;
 
-    // String decay. The reference (Splendid Grand) has partial T60s of 3.8-6 s
-    // at C3 and 2.6-4.6 s at C4 with only a mild fall-off across partials; the
-    // old law gave 5.2 s at C3 partial 1 but fell to 1.0 s by partial 12, i.e.
-    // a per-partial damping that is far too steep (measured mean |ln| T60 error
-    // 0.77 before this change). Base T60 raised 1.42x and the per-partial term
-    // softened 0.085 -> 0.045, fitted on notes 48/55/60 only.
-    const baseT60 = 22.0 * Math.pow(Math.max(27.5, tunedF0) / 27.5, -0.62);
+    // String decay. Tuned toward concert-grand/Pianoteq-like sustain: long
+    // fundamental, gentle upper-partial rolloff, and enough body for the attack
+    // to bloom into a singing tail rather than a dull thump.
+    const baseT60 = 28.0 * Math.pow(Math.max(27.5, tunedF0) / 27.5, -0.56);
     const offsets = [-unisonCents * 0.62, 0, unisonCents * 0.71];
     const stringGains = [0.9, 1.0, 0.86];
     const unaCordaGain = [0.45, 1.0, 1.0];
+    const hardnessNorm = clamp(hardness * 2 - 1, -1, 1);
 
     for (let s = 0; s < STRINGS; s++) {
       const bank = new ModalBank(TRANSVERSE_MODES);
+      const pBank = new ModalBank(TRANSVERSE_MODES);
       const fArr = new Float32Array(TRANSVERSE_MODES);
       const tArr = new Float32Array(TRANSVERSE_MODES);
+      const pTArr = new Float32Array(TRANSVERSE_MODES);
       const wArr = new Float32Array(TRANSVERSE_MODES);
       const ratio = Math.pow(2, offsets[s] / 1200);
       for (let n = 1; n <= TRANSVERSE_MODES; n++) {
         const fn = n * tunedF0 * ratio * Math.sqrt(1 + B * n * n);
-        const shape = Math.sin(Math.PI * n * strikePos);
-        const modeDecay =
-          baseT60 / (1 + Math.pow(fn / 1750, 0.85)) / (1 + 0.045 * (n - 1));
+        // Distributed hammer strike: a real felt hammer has width, so modes
+        // near a string node are still excited. Floor prevents dead partials.
+        const strikeShape = Math.sin(Math.PI * n * strikePos);
+        const hammerWidth = 0.085 - 0.04 * this.vel;
+        const widthAtten = Math.exp(-Math.pow(n * Math.PI * hammerWidth, 2) * 0.4);
+        const shape = Math.abs(strikeShape) * widthAtten + 0.07 * (1 - 0.45 * this.vel);
+        // Gentler HF damping: concert grands keep upper partials alive longer
+        // than the previous fit, especially in the 1-4 kHz presence region.
+        const hfRoll = 1 + Math.pow(fn / 3400, 0.84);
+        const partialRoll = 1 + 0.022 * (n - 1);
+        const modeDecay = baseT60 / hfRoll / partialRoll;
         // Mode weight includes soundboard radiation efficiency, which rises
         // with frequency and keeps the treble present above the hammer knee.
-        let weight = Math.abs(shape) * Math.pow(n, -0.52) * (1 + 0.3 * (n - 1));
+        let weight = shape * Math.pow(n, -0.42) * (1 + 0.34 * (n - 1));
         weight *= stringGains[s];
         weight *= 1 + unaCorda * (unaCordaGain[s] - 1);
-        // A slightly brighter board radiates more of the upper partials.
-        weight *= 1 + (this.analog.brightTrim - 1) * n * 0.25;
+        // Brighter board/harder strike radiates more upper partials.
+        weight *= 1 + (this.analog.brightTrim - 1) * n * 0.3;
+        weight *= 1 + hardnessNorm * 0.04 * Math.min(n - 1, 8);
+        // Presence boost in 800-2k for concert-grand body; taper above 4k.
+        const regTilt = clamp(1.25 - 0.55 * norm, 0.7, 1.3);
+        const presence = (fn >= 700 && fn <= 2600 ? 3.0 : fn > 2600 && fn < 5000 ? 1.0 : fn >= 5000 ? 0.6 : 1.0) * regTilt;
+        const lowCut = n === 1 ? (0.58 + 0.12 * norm) : n === 2 ? (0.8 + 0.08 * norm) : n === 3 ? 0.95 : 1.0;
+        weight *= presence * lowCut;
+        // Double-decay: prompt (vertical, fast, brighter) + aftersound (slow).
+        const promptDecay = Math.max(0.07, modeDecay * (0.11 + 0.04 * Math.min(n, 8) / 8));
+        const promptTilt = 1 + 0.05 * Math.min(n - 1, 5);
         fArr[n - 1] = fn;
         tArr[n - 1] = modeDecay;
+        pTArr[n - 1] = promptDecay;
         wArr[n - 1] = weight;
-        bank.setMode(n - 1, fn, modeDecay, weight, sampleRate);
+        bank.setMode(n - 1, fn, modeDecay, weight * 0.88, sampleRate);
+        pBank.setMode(n - 1, fn, promptDecay, weight * 0.48 * promptTilt, sampleRate);
       }
       this.banks.push(bank);
+      this.promptBanks.push(pBank);
       this.freqs.push(fArr);
       this.t60s.push(tArr);
+      this.promptT60s.push(pTArr);
       this.bankWeights.push(wArr);
     }
 
@@ -201,6 +232,7 @@ class PianoVoice implements PhysicalVoice {
   public energy(): number {
     let e = 0;
     for (const b of this.banks) e += b.energy();
+    for (const b of this.promptBanks) e += b.energy();
     return e * 0.25 + this.peak;
   }
 
@@ -221,6 +253,7 @@ class PianoVoice implements PhysicalVoice {
     this.killed = true;
     this.analog.hardStop();
     for (const b of this.banks) b.reset();
+    for (const b of this.promptBanks) b.reset();
     this.longBank.reset();
   }
 
@@ -236,6 +269,7 @@ class PianoVoice implements PhysicalVoice {
     this.damperScale = 0.02;
     for (let s = 0; s < STRINGS; s++) {
       this.banks[s].retuneDamping(this.damperScale, this.freqs[s], this.t60s[s], this.sr);
+      this.promptBanks[s].retuneDamping(this.damperScale, this.freqs[s], this.promptT60s[s], this.sr);
     }
     this.longBank.retuneDamping(0.12, this.longFreqs, this.longT60, this.sr);
     this.analog.gateOff();
@@ -248,6 +282,7 @@ class PianoVoice implements PhysicalVoice {
     this.damperScale = scale;
     for (let s = 0; s < STRINGS; s++) {
       this.banks[s].retuneDamping(scale, this.freqs[s], this.t60s[s], this.sr);
+      this.promptBanks[s].retuneDamping(scale, this.freqs[s], this.promptT60s[s], this.sr);
     }
     this.longBank.retuneDamping(0.1, this.longFreqs, this.longT60, this.sr);
   }
@@ -257,6 +292,7 @@ class PianoVoice implements PhysicalVoice {
     const ratio = this.analog.retuneRatio();
     for (let s = 0; s < STRINGS; s++) {
       this.banks[s].retunePitch(ratio, this.freqs[s], this.t60s[s], this.damperScale, this.sr);
+      this.promptBanks[s].retunePitch(ratio, this.freqs[s], this.promptT60s[s], this.damperScale, this.sr);
     }
     this.longBank.retunePitch(ratio, this.longFreqs, this.longT60, 0.1, this.sr);
   }
@@ -291,9 +327,11 @@ class PianoVoice implements PhysicalVoice {
 
       // Excitation is shared by all three strings; their banks return the
       // displacement at the strike point (mode-shape weighted).
+      const hammerNoise = this.noiseRng.bipolar() * this.hammerNoiseGain * Math.min(1, Math.abs(force) * 6000);
+      const excite = force * EXCITE_GAIN + hammerNoise;
       let disp = 0;
       for (let s = 0; s < STRINGS; s++) {
-        disp += this.banks[s].process(force * EXCITE_GAIN);
+        disp += this.banks[s].process(excite) + this.promptBanks[s].process(excite);
       }
       disp /= STRINGS;
       this.stringDisp = disp;
@@ -303,7 +341,7 @@ class PianoVoice implements PhysicalVoice {
       const longDrive = force * force * LONG_COUPLE;
       const longitudinal = this.longBank.process(longDrive);
 
-      let sample = disp * 1.0 + longitudinal * 0.28;
+      let sample = disp * 1.0 + longitudinal * 0.28 + hammerNoise * 0.3;
 
       // DC / rumble cleanup and a gentle safety limiter per voice.
       const hp = sample - this.dcPrev + 0.9992 * this.dcBlockL;
@@ -431,8 +469,8 @@ export class PianoEngine extends BaseEngine {
     super.setParams(params);
     const lid = clamp(this.p('piano.lid_angle', 48) / 60, 0, 1);
     const warmth = clamp(this.p('piano.soundboard_warmth', 72) / 100, 0, 1);
-    this.lidFilter.lowpass(1100 + lid * 8200, 0.7, this.sampleRate);
-    this.warmthShelf.highShelf(2200, -3.5 + warmth * 5.5, this.sampleRate);
+    this.lidFilter.lowpass(2200 + lid * 12500, 0.707, this.sampleRate);
+    this.warmthShelf.highShelf(1800, -1.5 + warmth * 4.5, this.sampleRate);
     const closeY = clamp(this.p('piano.mic_close_y', 0.85), 0.2, 2.5);
     this.earlyGain = 0.1 + clamp(closeY / 2.5, 0, 1) * 0.16;
     const roomY = clamp(this.p('piano.mic_room_y', 2.4), 1, 4.5);
@@ -519,24 +557,29 @@ export class PianoEngine extends BaseEngine {
       const duplexOut = this.duplex.process(mono * duplexAmt);
 
       // Soundboard: parallel wood modes then the radiation filter.
-      const boardOut = this.board.process(mono * (0.25 + boardAmt * 0.4));
-      let s = mono * 1.0 + boardOut + symOut * 0.55 + duplexOut * (0.35 + lid * 0.75);
+      const boardOut = this.board.process(mono * (0.2 + boardAmt * 0.32));
+      let s = mono * 1.08 + boardOut * 0.92 + symOut * 0.5 + duplexOut * (0.45 + lid * 0.85);
 
       s = this.lidFilter.process(s);
       s = this.warmthShelf.process(s);
 
-      // Close + room mic blend: early reflections give the instrument depth.
-      const earlyTap = this.early.read(Math.round(sr * 0.021));
-      this.early.write(s);
-      const wide = this.stereoDelay.read(Math.round(sr * 0.0016));
-      this.stereoDelay.write(s);
+      if (this.measurementMode) {
+        outL[i] += s;
+        outR[i] += s;
+      } else {
+        // Close + room mic blend: early reflections give the instrument depth.
+        const earlyTap = this.early.readCubic(sr * 0.021);
+        this.early.write(s);
+        const wide = this.stereoDelay.readCubic(sr * 0.0016);
+        this.stereoDelay.write(s);
 
-      const roomIn = earlyTap + wide * 0.4;
-      outL[i] += s * 0.94 + roomIn * this.earlyGain;
-      outR[i] += s * 0.9 + earlyTap * this.earlyGain * 0.85 + wide * this.roomGain;
+        const roomIn = earlyTap + wide * 0.4;
+        outL[i] += s * 0.94 + roomIn * this.earlyGain;
+        outR[i] += s * 0.9 + earlyTap * this.earlyGain * 0.85 + wide * this.roomGain;
+      }
     }
 
     // Mic preamp, coupling caps, hum and hiss: the last stage before the host.
-    this.analog.processBlock(outL, outR, count);
+    if (!this.measurementMode) this.analog.processBlock(outL, outR, count);
   }
 }
